@@ -1,0 +1,78 @@
+# PROGRESS.md
+
+## Done
+- Phase 0, Step 0.1: architecture overview and request flow explained
+- Decision D1: repo layout = Option A (recorded in DECISIONS.md)
+
+- Decisions D2 (layered folders) and D3 (no test framework; scripts + k6) recorded
+
+- Decision D4: roles = user / organizer / admin
+- Step 0.2 folder structure: done (layered, tree approved)
+
+- Decision D5 + Step 0.3 User model approved (single role string)
+
+- Decision D6 + Event model approved (soldSeats counter, 2 indexes)
+
+- Decision D7 + Booking model approved (created only on confirm). Step 0.3 data models complete.
+
+- Decisions D8 (/api/v1) and D9 (delete only if soldSeats = 0). Step 0.4 endpoint list approved (holds are their own resource: /holds)
+
+- Decisions D10 (plain colon keys), D11 (hold = 5 min), D12 (cache TTL = 60 s). Step 0.5 Redis key design done.
+  Deferred: rate-limit key shape (Phase 6), how expired holds return seats (Phase 5).
+
+- Step 0.6: README skeleton created. **Phase 0 complete.**
+
+- Phase 1, Step 1.1: D13 (Redis in Docker, Mongo on Atlas) and D14 (nodemon) decided; backend/package.json created
+
+- Phase 1, Step 1.2: D15 + D16 decided; docker-compose.dev.yml created, Redis running (verified PONG)
+
+- Phase 1, Step 1.3: D17 decided; .gitignore, backend/.env.example, backend/.env created (user must paste own MONGO_URI)
+
+- Phase 1, Step 1.4: D18 (dotenv) + D19 (zod) decided; config/env.js written (testing in progress)
+
+- Phase 1, Step 1.5: D20 (pino) + D21 (debug dev / info prod); utils/logger.js written and tested
+
+- Phase 1, Step 1.6: D22 (fail fast); config/db.js written, Atlas connection verified
+
+- Fast mode adopted. D23–D31 decided; redis.js, AppError.js, errorHandler.js, health.routes.js, app.js, server.js written.
+  Verified: Redis-down-at-startup fails fast (exit 1); /health 200 -> 503 (Redis stopped) -> 200 (Redis back);
+  unknown route 404 NOT_FOUND; bad JSON 400 INVALID_JSON; helmet headers present. **Phase 1 complete.**
+
+- Phase 2: D32–D42 decided. User model, password utils, validate middleware, zod validators, auth + users services/controllers/routes,
+  authenticate/authorize middleware, seed:admin script, log redaction. All 20 auth tests pass (register/validation/duplicate,
+  login generic error, httpOnly cookie, me 401/200, refresh rotation, reused token rejected, 403 for non-admin, admin promote,
+  logout deletes Redis key). **Phase 2 complete.**
+
+- Phase 3: D43–D48 decided (D44 = hybrid ?when filter). Event model + indexes, validators, events service/controller/routes,
+  query validation, seed:events demo script. All 26 events tests pass (list filters/pagination/limits, 401/403 on create,
+  validation incl. float price and sale-after-event, sneaky soldSeats/createdBy ignored, INVALID_ID / 404, mine per organizer,
+  ownership 403, atomic totalSeats >= soldSeats guard 409, delete blocked with sales 409, delete unsold 204). **Phase 3 complete.**
+
+- Phase 4: D49–D55 decided. Mongo moved to a local container (named volume, ports bound to 127.0.0.1), cache-aside for
+  event list + detail (utils/cache.js: fail open, SCAN invalidation, X-Cache header, CACHE_ENABLED flag), seed scripts clear
+  the cache, seedBench.js (1000 events in flashsale_bench), k6 script + runner. All 21 cache checks pass (MISS->HIT, per-page
+  keys, TTL 60, 404 not cached, edit/create/delete invalidate, Redis down -> 200 BYPASS + health 503, recovery).
+  Benchmark (inside Docker, median of 3): 372 -> 2,211 req/s (5.9x), p95 181 -> 35 ms (80% lower), 0 errors.
+  First attempt through Docker Desktop port forwarding discarded (13-18 ms per round trip). **Phase 4 complete.**
+
+## Current step
+- Phase 5: Booking engine (waiting for batched decisions)
+
+## Next
+- Phase 5 also adds GET /events/:id/bookings, GET /bookings/mine and live seatsLeft from Redis
+- Phase 5 needs Mongo transactions -> local Mongo must become a single-node replica set (to be decided in the Phase 5 table)
+
+## Phases
+- [x] Phase 0 Planning
+- [x] Phase 1 Backend foundation
+- [x] Phase 2 Auth and RBAC
+- [x] Phase 3 Events module
+- [x] Phase 4 Redis caching
+- [ ] Phase 5 Booking engine
+- [ ] Phase 6 Rate limiting
+- [ ] Phase 7 Queue and worker
+- [ ] Phase 8 Frontend
+- [ ] Phase 9 Dockerize
+- [ ] Phase 10 Nginx and scaling
+- [ ] Phase 11 Final benchmarks and polish
+- [ ] Phase 12 Resume and interview pack

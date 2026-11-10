@@ -1,0 +1,23 @@
+# Development-only Compose file: runs Redis and MongoDB.
+# The Node app runs on the host machine and connects to 127.0.0.1:6379 and 127.0.0.1:27017.
+# Start: docker compose -f docker-compose.dev.yml up -d
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: flashsale-redis
+    ports:
+      # "127.0.0.1:" = reachable only from this machine. These have no password,
+      # so they must never be exposed to the network (e.g. public Wi-Fi).
+      - "127.0.0.1:6379:6379"
+
+  mongo:
+    image: mongo:7
+    container_name: flashsale-mongo
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      # Named volume: data survives container restarts and re-creates (D49).
+      - mongo-data:/data/db
+
+volumes:
+  mongo-data:

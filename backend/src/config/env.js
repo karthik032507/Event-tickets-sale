@@ -1,0 +1,34 @@
+import "dotenv/config";
+import { z } from "zod";
+
+const port = z.coerce.number().int().min(1).max(65535);
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "production", "test"]),
+  PORT: port,
+  MONGO_URI: z
+    .string()
+    .regex(/^mongodb(\+srv)?:\/\//, "must start with mongodb:// or mongodb+srv://"),
+  REDIS_HOST: z.string().min(1),
+  REDIS_PORT: port,
+  CLIENT_ORIGIN: z.url(),
+  JWT_ACCESS_SECRET: z.string().min(32),
+  JWT_REFRESH_SECRET: z.string().min(32),
+  COOKIE_SECURE: z.stringbool(),
+  // D53: flip to false to measure the app without the cache (same code, fair benchmark).
+  CACHE_ENABLED: z.stringbool().default(true),
+});
+
+const result = envSchema.safeParse(process.env);
+
+if (!result.success) {
+  // Plain console.error here: the logger itself depends on this file.
+  // Only names and messages are printed, never the values (they may be secrets).
+  console.error("Invalid environment configuration:");
+  for (const issue of result.error.issues) {
+    console.error(`  - ${issue.path.join(".")}: ${issue.message}`);
+  }
+  process.exit(1);
+}
+
+export const env = result.data;

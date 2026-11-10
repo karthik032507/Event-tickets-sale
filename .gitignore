@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Secrets: real env files are never committed (the .example file is)
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# Build output
+dist/
+build/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# Python cache from the notes generator
+__pycache__/
+
+# Personal interview-revision notes: kept locally, not published with the code
+notes/
+
+# Editor settings
+.vscode/

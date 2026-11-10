@@ -1,0 +1,224 @@
+# DECISIONS.md
+
+Every decision: what I chose, the alternatives, and why. Interview prep material.
+
+---
+
+## D1. Repository layout
+- **Phase:** 0 (Planning)
+- **Chosen:** **Option A**: one repo, `/backend` (API + worker share code), `/frontend`, root `docker-compose.yml`.
+- **Alternatives:**
+  - B: three top-level apps (`/api`, `/worker`, `/frontend`). Clear separation, but the worker needs the same models/config, so either duplicate code or set up a shared package.
+  - C: npm workspaces monorepo (`/apps/*`, `/packages/shared`). Industry-style, but too complex (workspace linking, Docker build contexts).
+- **Why:** Project is a **modular monolith**. One backend codebase has two entry points (`server.js` for the API, `worker.js` for the worker), built from the same Dockerfile and run as two containers. No duplicate code, no workspace tooling.
+- **Interview line:** "Same codebase, separate process. The worker scales on its own and can't slow down API responses."
+
+---
+
+## D2. Backend folder organisation
+- **Phase:** 0 (Planning)
+- **Chosen:** **Option B**: by layer (`routes/`, `controllers/`, `services/`, `models/`, plus `middleware/`, `config/`, `queues/`, `utils/`).
+- **Alternatives:**
+  - A: by module (`modules/auth`, `modules/events`, `modules/bookings`). Better visual story for a microservice split; I recommended it.
+  - C: hybrid (by layer, module-prefixed filenames).
+- **Why:** User already knows the layered structure from MERN, and B has no serious disadvantage. User's rule: switch to A only if B had a "crazy" disadvantage. Modules are still separated by filename (`auth.service.js`, `events.service.js`, `bookings.service.js`), so the microservice-split discussion stays possible.
+- **Interview line:** "Layered architecture: routes, controllers, services, models. Business logic lives only in services, so each feature (auth/events/bookings) could be lifted into its own service later."
+
+## D4. Roles (RBAC)
+- **Phase:** 0 (Planning)
+- **Chosen:** **Option B**: `user`, `organizer`, `admin`.
+- **Alternatives:** A: user + admin (simplest, no ownership concept); C: user + organizer (nobody can moderate a bad event).
+- **Why:** Matches the project brief. Organizer can edit only **their own** events (ownership check); admin can edit any. Ownership check is a classic interview topic.
+- **Open point (Phase 2):** how organizers/admins get created. Registration must never let users choose their own role.
+- **Interview line:** "Authentication proves who you are (JWT); authorization decides what you may do (role middleware plus an ownership check)."
+
+## D5. User model and role storage
+- **Phase:** 0 (Planning)
+- **Chosen:** Fields `name`, `email` (unique, lowercase), `passwordHash` (`select: false`), `role` (single string enum: user / organizer / admin, default user), timestamps. Only index: unique on `email`.
+- **Alternatives:** `roles` as an array (flexible, but more complex checks and not needed here).
+- **Why:** Roles are levels, nobody needs two at once. `passwordHash` hidden by default so it can't leak into API responses by accident.
+- **Interview line:** "I store only a bcrypt hash, hidden by default in queries, and a unique index on email prevents duplicate accounts and speeds up login."
+
+## D6. Event model and sold-seat tracking
+- **Phase:** 0 (Planning)
+- **Chosen:** **Option B**: `totalSeats` + `soldSeats` (incremented with `$inc` when a booking is confirmed).
+- **Fields:** `title`, `description`, `venue`, `eventDate`, `saleStartsAt`, `totalSeats`, `soldSeats`, `price`, `createdBy` (ref User), timestamps.
+- **Indexes:** `{eventDate: 1}` (sorted public list), `{createdBy: 1}` (organizer dashboard).
+- **Alternatives:** A: `totalSeats` only, count confirmed bookings each time (simpler, slower rebuild); C: `availableSeats` only (loses capacity, confusable with the Redis counter).
+- **Why:** `$inc` is atomic in Mongo. Redis rebuild after a restart is `totalSeats - soldSeats`, with no scan over bookings. Mongo is written only on confirmed bookings, never on holds.
+- **Interview line:** "Live availability is in Redis; Mongo only stores capacity and confirmed sales, so a Redis restart can be rebuilt quickly from Mongo."
+
+## D7. Booking model and when it is created
+- **Phase:** 0 (Planning)
+- **Chosen:** **Option A**: a Booking is created in Mongo **only on confirm**. The hold lives only in Redis (under a `holdId`).
+- **Fields:** `userId`, `eventId`, `quantity`, `totalAmount` (price snapshot x quantity), `idempotencyKey`, timestamps. No `status` field needed.
+- **Indexes:** `{userId: 1, createdAt: -1}` (My Bookings), `{eventId: 1}` (bookings per event), **unique** `{userId: 1, idempotencyKey: 1}` (duplicate-payment guard).
+- **Alternatives:** B: create a PENDING Booking at hold time (gives history of abandoned holds, but one Mongo write per hold and more states to sync).
+- **Why:** Consistent with D6: Mongo only changes for confirmed sales, so the flash-sale path stays light.
+- **Interview line:** "Holds are temporary so they live only in Redis with a TTL. Mongo gets a booking only when payment confirms, and a unique index on (user, idempotencyKey) guarantees one booking per payment attempt."
+
+## D8. API prefix and versioning
+- **Phase:** 0 (Planning)
+- **Chosen:** **Option B**: `/api/v1/...`
+- **Alternatives:** A: `/api/...` without a version (simpler, but breaking changes hit all clients).
+- **Why:** Costs almost nothing, allows `/v2` later without breaking old clients. Nginx still routes everything under `/api`.
+- **Interview line:** "I version the API in the URL so I can ship breaking changes as /v2 while old clients keep working."
+
+## D9. Event deletion
+- **Phase:** 0 (Planning)
+- **Chosen:** **Option B**: `DELETE /api/v1/events/:id` allowed (owner or admin) only if `soldSeats = 0`. Also clears the event's Redis keys and cache.
+- **Alternatives:** A: no delete (mistakes stay forever); C: soft delete with `deletedAt` (keeps history but every query must filter it).
+- **Why:** Lets organizers fix mistakes without leaving bookings that point to a missing event.
+- **Interview line:** "Events with confirmed bookings can't be deleted, so no booking is ever orphaned."
+
+## D10. Redis key naming
+- **Phase:** 0 (Planning)
+- **Chosen:** **Option A**: plain colon-separated names, e.g. `event:42:seats`, `hold:{holdId}`, `cache:events:list`, `refresh:{userId}:{tokenId}`, `rl:{route}:{id}`.
+- **Alternatives:** B: app prefix (`tickets:event:42:seats`), safer if Redis is shared, but longer.
+- **Why:** Redis runs in our own container, so no clash risk. BullMQ uses its own `bull:` prefix.
+- **Interview line:** "Consistent `type:id:field` key naming. The seat counter has no TTL; holds, cache, rate limits and sessions do."
+
+## D11. Seat hold duration
+- **Phase:** 0 (Planning)
+- **Chosen:** **Option B**: **5 minutes**.
+- **Alternatives:** A: 2 min (less hoarding, users rushed); C: 10 min (abandoners lock seats too long in a flash sale).
+- **Why:** Comfortable for a mock payment while limiting how long abandoned holds block seats.
+- **Interview line:** "Short hold = seats recycle fast but users are rushed; long hold = abandoners hoard seats. I chose 5 minutes."
+
+## D12. Event cache TTL
+- **Phase:** 0 (Planning)
+- **Chosen:** **Option B**: **60 seconds** for the events list and event detail. Also invalidated on every event edit/delete. Live "seats left" is never cached.
+- **Alternatives:** A: 30 s (fresher, less DB relief); C: 5 min (most relief, stale if invalidation fails).
+- **Why:** Invalidation handles normal updates; the TTL is a safety net for when invalidation fails.
+- **Interview line:** "Cache-aside with a 60 s TTL plus explicit invalidation on update, so staleness is bounded even if invalidation fails."
+
+## D13. How MongoDB and Redis run during development
+- **Phase:** 1 (Backend foundation)
+- **Chosen:** **Redis in a Docker container** (`docker-compose.dev.yml`), **MongoDB on Atlas** (free cloud cluster).
+- **Alternatives:** all-Docker (same as final setup); local Windows installs (Redis is awkward on Windows); all-cloud.
+- **Trade-off flagged:** Atlas adds network latency and the free tier throttles operations, which would distort load-test numbers (the cache would look better than it really is). The project scope also requires Mongo in Docker with a named volume (Phase 9).
+- **Plan:** use Atlas for development; before the first benchmark (Phase 4) switch Mongo to a local container so numbers are honest. To be confirmed with the user at that point.
+- **Interview line:** "I developed against a managed Atlas cluster and benchmarked against a local container, so network latency didn't inflate my results."
+
+## D14. Dev auto-restart tool
+- **Phase:** 1 (Backend foundation)
+- **Chosen:** **nodemon** (dev dependency).
+- **Alternatives:** `node --watch` (built into Node, no dependency).
+- **Why:** Familiar from MERN work.
+
+## D15. Redis Docker image
+- **Phase:** 1 (Backend foundation)
+- **Chosen:** **Option A**: `redis:7-alpine`.
+- **Alternatives:** `redis:7` (Debian, larger); `redis:latest` (version can change, not reproducible).
+- **Why:** Small, stable, and pinned to a major version so everyone gets the same Redis.
+- **Interview line:** "I pin image versions instead of using `latest` so builds are reproducible."
+
+## D16. Redis persistence in development
+- **Phase:** 1 (Backend foundation)
+- **Chosen:** **Option A**: no persistence (data lives in memory only).
+- **Alternatives:** B: named volume with AOF (data survives restarts, but hides the recovery case).
+- **Why:** Redis is not the source of truth; restarting it is a free test of the rebuild-from-Mongo logic.
+- **To revisit:** explain RDB vs AOF when we reach the Redis-restart edge case (Phase 5).
+
+## D17. Where `.env` lives
+- **Phase:** 1 (Backend foundation)
+- **Chosen:** **Option A**: `backend/.env` (plus a committed `backend/.env.example`). The frontend will get its own `.env`.
+- **Alternatives:** B: one `.env` in the project root (simpler for Compose, but mixes the settings of all apps).
+- **Why:** Each app owns its settings, which fits one Dockerfile per service. Compose will point at the file with `env_file` in Phase 9.
+- **Interview line:** "Config comes from environment variables. `.env` is git-ignored; `.env.example` documents the required names without secrets."
+
+## D18. Loading `.env`
+- **Phase:** 1 (Backend foundation)
+- **Chosen:** **Option A**: the `dotenv` package (`import "dotenv/config"`).
+- **Alternatives:** B: Node's built-in `--env-file` flag (no dependency, but every script must carry the flag).
+- **Why:** Works the same with nodemon, plain node and Docker (Compose injects variables, dotenv just finds no file).
+
+## D19. Validation library
+- **Phase:** 1 (Backend foundation)
+- **Chosen:** **Option A**: **zod**, for env validation now and request bodies from Phase 2.
+- **Alternatives:** B: Joi (older, larger); C: manual checks (verbose, error-prone).
+- **Why:** One modern tool for config and request validation; `z.coerce` converts env strings to numbers. User is new to zod, so it is taught as we use it.
+- **Interview line:** "I validate on the server even though the frontend validates too, because the frontend can be bypassed. Env config is validated at startup so the app fails fast."
+
+## D20. Logging library
+- **Phase:** 1 (Backend foundation)
+- **Chosen:** **Option A**: **pino** (+ `pino-pretty` as a dev dependency for readable dev output).
+- **Alternatives:** B: winston (popular, slower, more setup); C: morgan + console (not structured, no levels).
+- **Why:** Very low overhead (matters under load tests), JSON by default, `pino-http` for request logs later.
+- **Interview line:** "Structured JSON logs with levels so logs from 3 instances can be searched and filtered."
+
+## D21. Log levels
+- **Phase:** 1 (Backend foundation)
+- **Chosen:** **Option A**: `debug` in development, `info` in production.
+- **Alternatives:** B: info everywhere; C: debug in dev, warn in production.
+- **Open point (Phase 2):** use pino `redact` to hide passwords/tokens in logs.
+
+## D22. Mongo unreachable at startup
+- **Phase:** 1 (Backend foundation)
+- **Chosen:** **Option A**: log a fatal error and `process.exit(1)`; Docker's restart policy retries. Drops while running: Mongoose auto-reconnects, we log `disconnected` / `reconnected`.
+- **Alternatives:** B: retry with backoff in code; C: start without a DB (bad practice).
+- **Interview line:** "Fail fast at startup and let the orchestrator restart the container; Mongoose handles reconnects at runtime."
+
+## D23–D31. Phase 1 batch (fast mode, all recommended options chosen)
+| # | Decision | Chosen | Alternatives | Why |
+|---|---|---|---|---|
+| D23 | Redis client | **ioredis** | node-redis | BullMQ requires ioredis; one client everywhere |
+| D24 | Redis down at startup | **Fail fast, exit(1)** | start anyway | Consistent with D22; booking can't work without Redis |
+| D25 | Error response shape | **`{ error: { code, message, details? } }`** | `{ success:false, message }` | Machine-readable code for the frontend |
+| D26 | Stack traces in responses | **Development only** | never | Leaks internals in production |
+| D27 | Express version | **Express 5** | Express 4 + asyncHandler | Async errors reach the error handler automatically |
+| D28 | `/health` | **Checks Mongo + Redis, 200 / 503** | always 200 | Docker/Nginx can pull a broken instance out of rotation |
+| D29 | Graceful shutdown limit | **10 s, then force exit** | 5 s, no limit | Matches Docker's default stop timeout |
+| D30 | helmet + CORS | **Now, origin from `CLIENT_ORIGIN`** | Phase 8 | Security from day one |
+| D31 | HTTP request logs | **pino-http** (health checks skipped) | none | Every request with timing; level can be lowered before benchmarks |
+
+Also added (standard practice, not a separate choice): `unhandledRejection` / `uncaughtException` log fatal and exit; `enableOfflineQueue: false` on Redis so commands fail fast while disconnected.
+
+## D32–D42. Phase 2 batch: Auth & RBAC (all recommended options chosen)
+| # | Decision | Chosen | Alternatives | Why |
+|---|---|---|---|---|
+| D32 | JWT library | **jsonwebtoken** | jose | MERN standard, already familiar |
+| D33 | Access token lifetime | **15 min** | 5 min, 1 h | Can't be revoked, so keep it short |
+| D34 | Refresh token lifetime | **7 days** (Redis TTL matches) | 1 day, 30 days | Stay logged in for a week |
+| D35 | Token storage in the browser | **Access in memory, refresh in httpOnly cookie** | both in localStorage, both in cookies | XSS can't read httpOnly cookies |
+| D36 | Refresh rotation | **Rotate on every refresh** (old token deleted with atomic DEL) | reuse until expiry | Stolen refresh token works at most once |
+| D37 | Hashing | **bcryptjs, cost 10** | native bcrypt, cost 12 | No native build issues; ~70 ms per hash |
+| D38 | Creating admins/organizers | **Seed script for first admin; admin promotes via `PATCH /api/v1/users/:id/role`** | manual DB edits, role at signup + approval | Nobody can self-assign a role |
+| D39 | Password rule | **8–72 characters** | complexity rules | Length matters most; 72 = bcrypt's byte limit |
+| D40 | Wrong-login message | **Always "Invalid email or password"** | separate messages | Prevents user enumeration |
+| D41 | Log redaction | **Yes**: authorization, cookie, set-cookie, password | none | Credentials never in logs |
+| D42 | Logout | **Delete this device's refresh token** | all sessions | Normal behavior |
+
+Implementation details worth knowing (not separate choices): refresh tokens are JWTs with a `jti` stored as `refresh:{userId}:{jti}` in Redis; cookie is `sameSite: strict`, `path: /api/v1/auth`, `secure` from `COOKIE_SECURE`; logout and refresh use only the cookie (they work after the access token expires); login always runs bcrypt (dummy hash for unknown emails) to equalize timing; admins can't change their own role; register relies on the unique email index instead of a pre-check.
+
+## D43–D48. Phase 3 batch: Events (recommended options, D44 changed to a hybrid)
+| # | Decision | Chosen | Alternatives | Why |
+|---|---|---|---|---|
+| D43 | Price storage | **Whole rupees, integer** (`500`) | paise integer, decimal | Floats give rounding errors; ticket prices have no paise |
+| D44 | Public list scope | **Hybrid: `?when=upcoming` (default) \| `past` \| `all`** + `npm run seed:events` (dates relative to today) | upcoming only, all | User's point: a demo must not look empty. Default still shows bookable events; past events can't be booked (enforced in Phase 5) |
+| D45 | Pagination | **`?page&limit` (skip/limit)** | cursor-based, none | Simple and cacheable at our size; cursor scales better for millions of rows |
+| D46 | Page size | **Default 20, max 50** | 10/100 | Caps response size |
+| D47 | Date rules | **`eventDate` in the future, `saleStartsAt` < `eventDate`** (missing `saleStartsAt` = now) | none | Blocks nonsense data; PATCH checks against the stored values |
+| D48 | Editing after sales | **All editable, `totalSeats` >= `soldSeats`** | lock after sale starts | Check is inside the update filter (`soldSeats: {$lte: newTotal}`), so it's atomic |
+
+Implementation details: ownership (owner or admin) is checked in the service, not middleware, because it needs the event from the DB; `soldSeats` and `createdBy` can't be set by clients (zod strips unknown fields); delete uses `deleteOne({_id, soldSeats: 0})` (atomic, D9); `seatsLeft = totalSeats - soldSeats` for now, the Redis counter takes over in Phase 5; `GET /events/:id/bookings` is deferred to Phase 5 with the Booking model; `validate(schema, "query")` puts parsed query data on `req.validatedQuery` because Express 5's `req.query` is read-only.
+
+## D49–D55. Phase 4 batch: Redis caching + first benchmark (all recommended options chosen)
+| # | Decision | Chosen | Alternatives | Why |
+|---|---|---|---|---|
+| D49 | Where Mongo runs | **Local container `mongo:7`** + named volume `mongo-data` (in `docker-compose.dev.yml`); Atlas URI kept as a comment in `.env` | keep Atlas | Internet latency to Atlas would inflate the cache gains (resolves the D13 caveat) |
+| D50 | What is cached | **Public list pages + event detail** | detail only | The list is the busiest page in a flash sale |
+| D51 | List invalidation | **`SCAN` for `cache:events:list:*` + `DEL`** | version key (`cache:events:ver`) | Simple, few list keys. `KEYS` is never used: it blocks Redis |
+| D52 | Redis down during a cache read | **Fail open**: read Mongo, `X-Cache: BYPASS` | return an error | A cache is an optimization, not a dependency. Bookings will fail closed (Phase 5) |
+| D53 | Cache on/off for benchmarks | **`CACHE_ENABLED` env flag** (default true) | code edits/branches | Same code, one variable changed: fair comparison |
+| D54 | Cache visibility | **`X-Cache: HIT / MISS / BYPASS` header** | none | Visible in DevTools, useful in demos |
+| D55 | Benchmark | **k6, 50 VUs, 30 s, list + detail, cache off vs on, 5 s warm-up + 3 runs, median reported** | 1 run, averages | p95 matters more than the average; 3 runs smooth out noise |
+
+Implementation details: keys `cache:events:list:{when}:{page}:{limit}` and `cache:events:{id}`, TTL 60 s (D12); `seatsLeft` is added after the cache read, so it is never cached; writes go to Mongo first, then delete (not update) the cached copies; ownership checks and "my events" always read Mongo; a failed invalidation only logs a warning (the TTL bounds staleness); 404s are not cached; the cache write after a miss is not awaited. Dev Redis and Mongo ports are bound to `127.0.0.1` (no password, so never exposed to the network), and `.env` uses `127.0.0.1` instead of `localhost` (avoids Node resolving to IPv6 `::1`). Benchmarks run in production mode against a separate `flashsale_bench` database (1000 events, seeded by `src/scripts/seedBench.js`, which refuses any DB not ending in `_bench`), via `benchmarks/run-cache-bench.ps1`, **entirely inside Docker's network** (API in `node:24-alpine` with the code copied into the `flashsale-bench-app` volume, k6 in `grafana/k6:2.3.0`, throwaway JWT secrets, no `.env`). Reason, found during the phase: on this machine Docker Desktop's host-to-container forwarding added 13-18 ms per round trip (0.26 ms container-to-container), and reading `node_modules` through a Windows folder mount took minutes; the first attempt through port forwarding was discarded. Results: [BENCHMARKS.md](BENCHMARKS.md).
+
+## D3. Testing approach
+- **Phase:** 0 (Planning)
+- **Chosen:** No test framework (no Jest/Mocha). User is new to testing and delegated the choice. Correctness is proven by a plain Node script (oversell check) plus k6 load tests, both inside `/benchmarks`.
+- **Alternatives:** Jest/Vitest + Supertest (unit and API tests); k6 only.
+- **Why:** Less to learn, and every script produces a number we can explain. Can be revisited after Phase 5 if user wants to learn a framework.
+- **Interview line:** "I verified no overselling by firing 1000 concurrent booking requests at 100 seats and counting confirmed bookings: oversold = 0."
