@@ -3,6 +3,7 @@ import { logger } from "./utils/logger.js";
 import { connectDB, disconnectDB } from "./config/db.js";
 import { connectRedis, disconnectRedis } from "./config/redis.js";
 import { app } from "./app.js";
+import { startHoldSweeper, stopHoldSweeper } from "./jobs/holdSweeper.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000; // D29
 
@@ -13,6 +14,9 @@ await connectRedis();
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, "API server listening");
 });
+
+// Every 5 s: give back the seats of expired holds (D58).
+startHoldSweeper();
 
 let shuttingDown = false;
 
@@ -26,6 +30,8 @@ async function shutdown(signal) {
     logger.error("Shutdown took too long, forcing exit");
     process.exit(1);
   }, SHUTDOWN_TIMEOUT_MS).unref();
+
+  stopHoldSweeper(); // no new sweeps; another instance (or the next start) catches up
 
   // Stop accepting new connections; the callback runs once in-flight requests are done.
   server.close(async () => {

@@ -9,6 +9,8 @@ import healthRoutes from "./routes/health.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import usersRoutes from "./routes/users.routes.js";
 import eventsRoutes from "./routes/events.routes.js";
+import holdsRoutes from "./routes/holds.routes.js";
+import bookingsRoutes from "./routes/bookings.routes.js";
 import { notFound, errorHandler } from "./middleware/errorHandler.js";
 
 export const app = express();
@@ -30,6 +32,8 @@ app.use("/health", healthRoutes);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/users", usersRoutes);
 app.use("/api/v1/events", eventsRoutes);
+app.use("/api/v1/holds", holdsRoutes);
+app.use("/api/v1/bookings", bookingsRoutes);
 
 // 5. Nothing matched -> 404, then every error ends up in one place.
 app.use(notFound);

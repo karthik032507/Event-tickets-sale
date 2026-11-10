@@ -17,6 +17,8 @@ const envSchema = z.object({
   COOKIE_SECURE: z.stringbool(),
   // D53: flip to false to measure the app without the cache (same code, fair benchmark).
   CACHE_ENABLED: z.stringbool().default(true),
+  // D11: seats are held for 5 minutes. Only tests set it lower (e.g. 8) to see expiry quickly.
+  HOLD_TTL_SECONDS: z.coerce.number().int().min(5).default(300),
 });
 
 const result = envSchema.safeParse(process.env);

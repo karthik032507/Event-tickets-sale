@@ -29,7 +29,7 @@ $common = @(
   "--network", $net, "-v", "${APP_VOLUME}:/app:ro", "-w", "/app",
   "-e", "NODE_ENV=production",                              # JSON logs, like a real deployment
   "-e", "PORT=5000",
-  "-e", "MONGO_URI=mongodb://mongo:27017/flashsale_bench",  # separate DB: your demo data is untouched
+  "-e", "MONGO_URI=mongodb://mongo:27017/flashsale_bench?directConnection=true",  # separate DB: your demo data is untouched
   "-e", "REDIS_HOST=redis", "-e", "REDIS_PORT=6379",        # Compose service names, not localhost
   "-e", "CLIENT_ORIGIN=http://localhost:5173",
   "-e", "JWT_ACCESS_SECRET=$(& $secret)", "-e", "JWT_REFRESH_SECRET=$(& $secret)",  # throwaway, auth isn't benchmarked

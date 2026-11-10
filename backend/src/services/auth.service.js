@@ -73,13 +73,17 @@ export async function getUserById(id) {
   return user;
 }
 
-async function issueTokens(user) {
-  const userId = user._id.toString();
-
-  const accessToken = jwt.sign({ role: user.role }, env.JWT_ACCESS_SECRET, {
-    subject: userId,
+// Exported so the oversell test can give its 500 test users tokens without logging each one in.
+export function signAccessToken(user) {
+  return jwt.sign({ role: user.role }, env.JWT_ACCESS_SECRET, {
+    subject: user._id.toString(),
     expiresIn: ACCESS_TOKEN_TTL,
   });
+}
+
+async function issueTokens(user) {
+  const userId = user._id.toString();
+  const accessToken = signAccessToken(user);
 
   const tokenId = crypto.randomUUID(); // "jti": identifies this one refresh token
   const refreshToken = jwt.sign({}, env.JWT_REFRESH_SECRET, {

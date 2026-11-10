@@ -3,6 +3,7 @@ import { validate } from "../middleware/validate.js";
 import { authenticate, authorize } from "../middleware/auth.js";
 import { createEventSchema, updateEventSchema, listEventsQuery, pageQuery } from "../validators/events.validators.js";
 import * as events from "../controllers/events.controller.js";
+import * as bookings from "../controllers/bookings.controller.js";
 
 const router = Router();
 const canManage = [authenticate, authorize("organizer", "admin")];
@@ -19,7 +20,6 @@ router.get("/:id", events.getOne);
 router.post("/", ...canManage, validate(createEventSchema), events.create);
 router.patch("/:id", ...canManage, validate(updateEventSchema), events.update);
 router.delete("/:id", ...canManage, events.remove);
-
-// GET /:id/bookings arrives in Phase 5 together with the Booking model.
+router.get("/:id/bookings", ...canManage, validate(pageQuery, "query"), bookings.forEvent);
 
 export default router;

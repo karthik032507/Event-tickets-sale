@@ -2,10 +2,12 @@
 // Needs the admin to exist first (npm run seed:admin). Safe to re-run: old demo events are replaced.
 import { env } from "../config/env.js";
 import { connectDB, disconnectDB } from "../config/db.js";
-import { connectRedis, disconnectRedis } from "../config/redis.js";
+import { redis, connectRedis, disconnectRedis } from "../config/redis.js";
 import { invalidate } from "../utils/cache.js";
+import { seatsKey } from "../redis/holdStore.js";
 import { User } from "../models/user.model.js";
 import { Event } from "../models/event.model.js";
+import { Booking } from "../models/booking.model.js";
 import { logger } from "../utils/logger.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -32,7 +34,13 @@ if (!admin) {
 }
 
 const titles = DEMO.map((d) => d[0]);
-await Event.deleteMany({ createdBy: admin._id, title: { $in: titles } });
+await connectRedis();
+// Replace the old demo events together with their bookings and Redis seat counters (D9: no orphans).
+const old = await Event.find({ createdBy: admin._id, title: { $in: titles } }, "_id").lean();
+const oldIds = old.map((e) => e._id);
+await Booking.deleteMany({ event: { $in: oldIds } });
+await Event.deleteMany({ _id: { $in: oldIds } });
+if (oldIds.length) await redis.del(...oldIds.map((id) => seatsKey(id)));
 await Event.insertMany(
   DEMO.map(([title, venue, days, totalSeats, soldSeats, price]) => ({
     title,
@@ -47,7 +55,6 @@ await Event.insertMany(
   }))
 );
 // The data changed behind the API's back, so drop every cached event list/detail.
-await connectRedis();
 await invalidate([], "cache:events:*");
 await disconnectRedis();
 

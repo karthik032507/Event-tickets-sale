@@ -29,13 +29,14 @@ _TODO (Phase 11): final ASCII diagram and request flow._
 _TODO (Phase 9): one-command startup with Docker Compose. Until then, development setup:_
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d   # Redis + MongoDB (bound to 127.0.0.1)
+docker compose -f docker-compose.dev.yml up -d   # Redis + MongoDB (bound to 127.0.0.1; Mongo starts as a one-member replica set)
 cd backend
 cp .env.example .env                             # then set the JWT secrets and admin password
 npm install
 npm run seed:admin                               # first admin account
 npm run seed:events                              # demo events, dates relative to today
 npm run dev                                      # API on http://localhost:5000
+npm run test:oversell                            # second terminal: 500 users race for 100 seats, expect 0 oversold
 ```
 
 ## API overview
@@ -55,6 +56,7 @@ _TODO (Phase 11): final table. Measured so far (details and method in [BENCHMARK
 | Change | Result (k6, 50 virtual users, median of 3 runs) |
 |---|---|
 | Redis cache-aside on event reads | **5.9x throughput** (372 -> 2,211 req/s), **p95 latency 181 -> 35 ms** (80% lower) |
+| Booking engine: Redis Lua hold + idempotent pay + MongoDB transaction | 500 users racing for 100 seats, every winner paying twice: **100 holds, 100 bookings, 0 oversold, 0 double bookings** (3 of 3 runs; the naive read-then-write version oversold by 400) |
 
 ## Scaling and future work
 _TODO (Phase 11): where it could split into microservices; how MongoDB replication and sharding would scale the data layer (discussion only)._

@@ -55,12 +55,24 @@
   Benchmark (inside Docker, median of 3): 372 -> 2,211 req/s (5.9x), p95 181 -> 35 ms (80% lower), 0 errors.
   First attempt through Docker Desktop port forwarding discarded (13-18 ms per round trip). **Phase 4 complete.**
 
+- Phase 5: D56–D66 decided. Git repository started (baseline commit for Phases 0-4). Local Mongo converted to a one-member
+  replica set (transactions), Redis snapshots disabled. Booking model (unique (user, idempotencyKey) and holdId), Lua scripts
+  (createHold / claimHold / restoreHold / endHold / addSeats) behind src/redis/holdStore.js (fail closed: 503), holds and
+  bookings services/controllers/routes, hold sweeper every 5 s, mock payment, live seatsLeft via MGET, totalSeats rules during
+  a sale, event delete clears the counter, single-flight on cache misses. All 66 booking checks pass (validation, sale window,
+  HOLD_EXISTS / NOT_ENOUGH_SEATS / SOLD_OUT, cancel, pay + idempotent replay + key reuse 422, decline 402 restores the hold,
+  booking lists + 403s, expiry + sweeper, stuck payments both ways, Mongo final guard 409, counter rebuild, totalSeats rules,
+  EVENT_HAS_HOLDS, Redis down -> 503 while reads BYPASS, rebuild after a Redis restart). Oversell test (500 users, 100 seats,
+  double pays): 0 oversold, 0 double bookings in 3 of 3 runs. Phase 3 events tests re-run: pass (expected change: lowering
+  seats during a live sale is now SALE_IN_PROGRESS). **Phase 5 complete.**
+
 ## Current step
-- Phase 5: Booking engine (waiting for batched decisions)
+- Phase 6: Rate limiting (waiting for batched decisions)
 
 ## Next
-- Phase 5 also adds GET /events/:id/bookings, GET /bookings/mine and live seatsLeft from Redis
-- Phase 5 needs Mongo transactions -> local Mongo must become a single-node replica set (to be decided in the Phase 5 table)
+- Phase 6: rate-limit key shape `rl:{route}:{id}` (deferred from Phase 0), window type, which routes (login, holds), 429 + Retry-After
+- Phase 7: emails only; hold expiry stays on the sorted set + sweeper (D58)
+- Phase 9: Redis AOF everysec (D64), replica-set init in the production Compose file
 
 ## Phases
 - [x] Phase 0 Planning
@@ -68,7 +80,7 @@
 - [x] Phase 2 Auth and RBAC
 - [x] Phase 3 Events module
 - [x] Phase 4 Redis caching
-- [ ] Phase 5 Booking engine
+- [x] Phase 5 Booking engine
 - [ ] Phase 6 Rate limiting
 - [ ] Phase 7 Queue and worker
 - [ ] Phase 8 Frontend

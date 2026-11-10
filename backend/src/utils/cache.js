@@ -1,6 +1,10 @@
 import { redis } from "../config/redis.js";
 import { env } from "../config/env.js";
 import { logger } from "./logger.js";
+import { singleFlight } from "./singleFlight.js";
+
+// Concurrent misses for the same key share one database load (stops a stampede when a hot key expires).
+const loadOnce = singleFlight();
 
 // Cache-aside (D50): look in Redis first; on a miss, load from Mongo and keep a copy with a TTL.
 // Returns { data, cache }, where cache is "HIT", "MISS" or "BYPASS" (cache off, or Redis unreachable).
@@ -17,11 +21,14 @@ export async function cached(key, ttlSeconds, load) {
   }
   if (stored !== null) return { data: JSON.parse(stored), cache: "HIT" };
 
-  const data = await load(); // if this throws (e.g. 404), nothing is cached
-  // Not awaited: the response doesn't wait for the cache write. If it fails, the next request is just another miss.
-  redis
-    .set(key, JSON.stringify(data), "EX", ttlSeconds)
-    .catch((err) => logger.warn({ key, reason: err.message }, "Cache write failed"));
+  const data = await loadOnce(key, async () => {
+    const fresh = await load(); // if this throws (e.g. 404), nothing is cached
+    // Not awaited: the response doesn't wait for the cache write. If it fails, the next request is just another miss.
+    redis
+      .set(key, JSON.stringify(fresh), "EX", ttlSeconds)
+      .catch((err) => logger.warn({ key, reason: err.message }, "Cache write failed"));
+    return fresh;
+  });
   return { data, cache: "MISS" };
 }
 

@@ -9,7 +9,8 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "seed:admin": "node src/scripts/seedAdmin.js",
-    "seed:events": "node src/scripts/seedEvents.js"
+    "seed:events": "node src/scripts/seedEvents.js",
+    "test:oversell": "node src/scripts/oversellTest.js"
   },
   "devDependencies": {
     "nodemon": "^3.1.14",
