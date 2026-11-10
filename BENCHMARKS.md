@@ -84,7 +84,7 @@ measured the forwarding, not the application. Reading `node_modules` through a W
 ### Rerun
 ```bash
 docker compose -f docker-compose.dev.yml up -d
-pwsh benchmarks/run-cache-bench.ps1        # ~5 minutes; raw results in benchmarks/results/phase4-*.json
+pwsh benchmarks/run-cache-bench.ps1        # ~8 minutes (3 modes since Phase 6); raw results in benchmarks/results/
 ```
 
 ### Resume line (measured)
@@ -146,3 +146,40 @@ cd backend && npm run test:oversell            # terminal 2 (LABEL=run4 names th
 
 ### Resume line (measured)
 > Built the booking engine with an atomic Redis Lua hold, idempotent payments and a MongoDB transaction: **500 concurrent users for 100 seats, 100 holds granted, 0 oversold, 0 double bookings**; the naive read-then-write version oversold by 400 in the same test.
+
+---
+
+## Phase 6: Rate limiter overhead (cache ON, limiter OFF vs ON)
+
+**Question:** what does checking every request against the Redis sliding-window limiter cost?
+
+### Setup
+Same runner, machine and procedure as Phase 4 (`benchmarks/run-cache-bench.ps1`, now with a third mode), run on 2026-11-11.
+The limiter mode sets `RATE_LIMIT_ENABLED=true` with the per-IP read limit raised to 100 million, because k6 is a single IP:
+the run measures the limiter's work on every request (one Lua call: trim + count + add on a sorted set), not 429 responses.
+Compare only rows from this run with each other; the Phase 4 table above is a different day.
+
+### Results (median of 3 runs, 50 VUs, 30 s)
+| Mode | Throughput | p50 | p95 | p99 | Failed |
+|---|---|---|---|---|---|
+| Cache OFF, limiter OFF | 469 req/s | 106.9 ms | 145.6 ms | 161.0 ms | 0% |
+| Cache ON, limiter OFF | 2,212 req/s | 19.4 ms | 42.4 ms | 58.1 ms | 0% |
+| **Cache ON, limiter ON** | **1,493 req/s** | 31.2 ms | **51.4 ms** | 72.2 ms | 0% |
+
+All runs (limiter ON): 1,493 / 1,461 / 1,559 req/s, p95 51.4 / 55.3 / 49.9 ms. Raw files: `phase6-ratelimit-run{1,2,3}.json`;
+today's cache OFF/ON reruns are in `phase6-rerun-cache-*.json` (the Phase 4 files are untouched).
+
+### Reading it honestly
+At saturation the limiter costs **about one third of the throughput (2,212 -> 1,493 req/s) and +9 ms of p95**.
+Every request now does two Redis round trips instead of one (limiter, then cache), and the single Node core that was
+already at 100% pays for the extra command, response parsing and the headers. At realistic traffic (far below
+saturation) the cost per request is the one extra round trip, well under a millisecond inside Docker's network.
+Options if it ever mattered: limit only the write routes, or check the limiter and the cache in one pipeline.
+
+### Rerun
+```bash
+pwsh benchmarks/run-cache-bench.ps1        # ~8 minutes, 3 modes; summary in benchmarks/results/bench-summary.json
+```
+
+### Resume line (measured)
+> Redis sliding-window rate limiting (per user / per IP, exact `Retry-After`): 50 parallel login attempts -> exactly 5 pass, 45 blocked; measured cost under full load: 2,212 -> 1,493 req/s, p95 42 -> 51 ms.

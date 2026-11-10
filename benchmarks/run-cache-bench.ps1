@@ -67,11 +67,17 @@ try {
   docker run --rm @common $NODE_IMAGE node src/scripts/seedBench.js | Out-Null
   if ($LASTEXITCODE) { throw "Seeding benchmark data failed" }
 
-  foreach ($mode in "off", "on") {
+  # Modes: cache off / cache on (Phase 4), and cache on + rate limiter on (Phase 6 overhead, D73).
+  # k6 is one IP, so the per-IP read limit is raised: we measure the limiter's cost, not 429s.
+  $modes = @{
+    "off"   = @("-e", "CACHE_ENABLED=false", "-e", "RATE_LIMIT_ENABLED=false")
+    "on"    = @("-e", "CACHE_ENABLED=true", "-e", "RATE_LIMIT_ENABLED=false")
+    "on-rl" = @("-e", "CACHE_ENABLED=true", "-e", "RATE_LIMIT_ENABLED=true", "-e", "READ_LIMIT_PER_MIN=100000000")
+  }
+  foreach ($mode in "off", "on", "on-rl") {
     Clear-EventCache
     docker stop $API 2>$null | Out-Null   # leftover from an interrupted run (--rm deletes it once stopped)
-    $flag = if ($mode -eq "on") { "true" } else { "false" }
-    docker run -d --rm --name $API @common -e "CACHE_ENABLED=$flag" $NODE_IMAGE node src/server.js | Out-Null
+    docker run -d --rm --name $API @common @($modes[$mode]) $NODE_IMAGE node src/server.js | Out-Null
 
     $deadline = (Get-Date).AddSeconds(60); $ok = $false
     do {
@@ -85,7 +91,7 @@ try {
     # Warm-up (not recorded): lets Node's JIT compiler optimize the hot code and, in ON mode, fills the cache.
     Invoke-K6 "warmup" "5s" $null | Out-Null
     foreach ($i in 1..3) {
-      $file = "phase4-cache-$mode-run$i.json"
+      $file = if ($mode -eq "on-rl") { "phase6-ratelimit-run$i.json" } else { "phase4-cache-$mode-run$i.json" }
       Invoke-K6 "cache-$mode-run$i" "30s" $file
       if ($LASTEXITCODE) { Write-Warning "k6 exit code $LASTEXITCODE (a threshold failed: too many errors?)" }
       $rows += (Get-Content (Join-Path $results $file) -Raw | ConvertFrom-Json) | Add-Member -PassThru mode $mode
@@ -96,10 +102,11 @@ try {
 finally {
   docker stop $API 2>$null | Out-Null
   Clear-EventCache   # so your dev server never serves benchmark events from the cache
+  docker exec flashsale-redis sh -c "redis-cli --scan --pattern 'rl:*' | xargs -r redis-cli del" | Out-Null
 }
 
 "`n=== Median of 3 runs ==="
-$summary = foreach ($mode in "off", "on") {
+$summary = foreach ($mode in "off", "on", "on-rl") {
   $r = $rows | Where-Object mode -eq $mode
   [pscustomobject]@{
     cache = $mode; rps = Get-Median $r.rps; p50_ms = Get-Median $r.p50; p95_ms = Get-Median $r.p95; p99_ms = Get-Median $r.p99
@@ -108,5 +115,5 @@ $summary = foreach ($mode in "off", "on") {
 }
 $summary | Format-Table -AutoSize
 [ordered]@{ machine = $machine; runs = $rows; median = $summary } | ConvertTo-Json -Depth 5 |
-  Set-Content (Join-Path $results "phase4-summary.json")
-"Saved: benchmarks/results/phase4-summary.json"
+  Set-Content (Join-Path $results "bench-summary.json")
+"Saved: benchmarks/results/bench-summary.json"

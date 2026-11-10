@@ -1,0 +1,11 @@
+{
+  "label": "cache-off-run1",
+  "requests": 11164,
+  "rps": 248,
+  "p50": 125.07,
+  "p95": 232.13,
+  "p99": 487.8,
+  "listP95": 233.13,
+  "detailP95": 230.09,
+  "failRate": 0
+}

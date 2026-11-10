@@ -56,6 +56,7 @@ _TODO (Phase 11): final table. Measured so far (details and method in [BENCHMARK
 | Change | Result (k6, 50 virtual users, median of 3 runs) |
 |---|---|
 | Redis cache-aside on event reads | **5.9x throughput** (372 -> 2,211 req/s), **p95 latency 181 -> 35 ms** (80% lower) |
+| Redis sliding-window rate limiting | 50 parallel logins: **exactly 5 pass, 45 get 429**; cost under full load: 2,212 -> 1,493 req/s, p95 42 -> 51 ms |
 | Booking engine: Redis Lua hold + idempotent pay + MongoDB transaction | 500 users racing for 100 seats, every winner paying twice: **100 holds, 100 bookings, 0 oversold, 0 double bookings** (3 of 3 runs; the naive read-then-write version oversold by 400) |
 
 ## Scaling and future work

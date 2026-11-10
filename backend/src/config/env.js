@@ -19,6 +19,12 @@ const envSchema = z.object({
   CACHE_ENABLED: z.stringbool().default(true),
   // D11: seats are held for 5 minutes. Only tests set it lower (e.g. 8) to see expiry quickly.
   HOLD_TTL_SECONDS: z.coerce.number().int().min(5).default(300),
+  // D73: flip to false to measure the limiter's overhead.
+  RATE_LIMIT_ENABLED: z.stringbool().default(true),
+  // Public read limit per IP per minute. The benchmark (one IP = k6) raises it to measure only the limiter's cost.
+  READ_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(120),
+  // D69: true only behind Nginx (Phase 10), so req.ip comes from X-Forwarded-For. Never on a directly exposed server.
+  TRUST_PROXY: z.stringbool().default(false),
 });
 
 const result = envSchema.safeParse(process.env);

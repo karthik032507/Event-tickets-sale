@@ -66,12 +66,19 @@
   double pays): 0 oversold, 0 double bookings in 3 of 3 runs. Phase 3 events tests re-run: pass (expected change: lowering
   seats during a live sale is now SALE_IN_PROGRESS). **Phase 5 complete.**
 
+- Phase 6: D67–D73 decided. Sliding-window-log limiter (src/redis/lua/rateLimit.lua + src/middleware/rateLimit.js), keys
+  rl:{name}:{client}, applied to login (per IP + per email), register, holds, pay (per user) and public event reads;
+  429 + Retry-After + RateLimit-* headers; fail open; TRUST_PROXY and RATE_LIMIT_ENABLED flags. All 17 checks pass
+  (headers, 6th attempt 429, per-IP vs per-email, sliding window ageing, per-user holds 10/min, X-Forwarded-For ignored
+  without trust proxy, Redis down -> allowed, 50 parallel logins -> exactly 5 pass). Overhead measured with the k6 runner
+  (third mode): see BENCHMARKS.md. **Phase 6 complete.**
+
 ## Current step
-- Phase 6: Rate limiting (waiting for batched decisions)
+- Phase 7: Queue and worker (waiting for batched decisions)
 
 ## Next
-- Phase 6: rate-limit key shape `rl:{route}:{id}` (deferred from Phase 0), window type, which routes (login, holds), 429 + Retry-After
-- Phase 7: emails only; hold expiry stays on the sorted set + sweeper (D58)
+- Phase 7: BullMQ queue for the confirmation email, separate worker process, Nodemailer (Ethereal/Mailtrap for dev), retries + backoff
+- Hold expiry stays on the sorted set + sweeper (D58), not on BullMQ delayed jobs
 - Phase 9: Redis AOF everysec (D64), replica-set init in the production Compose file
 
 ## Phases
@@ -81,7 +88,7 @@
 - [x] Phase 3 Events module
 - [x] Phase 4 Redis caching
 - [x] Phase 5 Booking engine
-- [ ] Phase 6 Rate limiting
+- [x] Phase 6 Rate limiting
 - [ ] Phase 7 Queue and worker
 - [ ] Phase 8 Frontend
 - [ ] Phase 9 Dockerize

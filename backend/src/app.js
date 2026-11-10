@@ -15,6 +15,10 @@ import { notFound, errorHandler } from "./middleware/errorHandler.js";
 
 export const app = express();
 
+// Behind Nginx the client's IP arrives in X-Forwarded-For. Trusting that header on a directly
+// reachable server would let anyone pick their own IP and dodge the rate limits (D69).
+if (env.TRUST_PROXY) app.set("trust proxy", 1); // 1 = exactly one proxy in front of us
+
 // 1. Request logging (method, url, status, response time). Health checks are skipped: they'd flood the logs.
 app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === "/health" } }));
 

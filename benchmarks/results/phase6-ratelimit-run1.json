@@ -1,0 +1,11 @@
+{
+  "label": "cache-on-rl-run1",
+  "requests": 45024,
+  "rps": 1493,
+  "p50": 31.36,
+  "p95": 51.42,
+  "p99": 72.19,
+  "listP95": 50.51,
+  "detailP95": 52.39,
+  "failRate": 0
+}
