@@ -259,6 +259,22 @@ Implementation details: keys `rl:{name}:{client}` (D10), TTL = window, so idle c
 
 Implementation details: the API's queue connection uses `enableOfflineQueue: false`, so a Redis outage makes `add()` fail at once instead of hanging the payment response; `enqueueBookingEmail` never throws (the booking is paid, the email must not turn it into an error). The worker's connection needs `maxRetriesPerRequest: null` (BullMQ uses blocking commands). A missing booking throws `UnrecoverableError` (no retries). `npm run email:requeue` queues bookings older than 2 minutes with `confirmationSentAt: null` and retries failed jobs. Found while testing: the worker crashed every job with "Schema hasn't been registered for model User" because `populate()` needs the referenced models registered in that process; the API registers them through its routes, the worker now imports them itself. BullMQ stores `attemptsMade` as `atm` in the job hash. `msgpackr-extract` (optional native speed-up pulled in by BullMQ) was left unapproved; it falls back to pure JS.
 
+## D81–D90. Phase 8 batch: Frontend (all recommended options; user delegated the remaining phases)
+| # | Decision | Chosen | Alternatives | Why |
+|---|---|---|---|---|
+| D81 | Language / setup | **JavaScript, Vite 8, React 19**, `frontend/` next to `backend/` | TypeScript | Familiar from MERN; TS listed as future work |
+| D82 | Server data | **TanStack Query 5** (query keys per page/tab, `refetchInterval`, invalidation after writes) | `fetch` + `useEffect` | Caching, loading/error states and refetching without hand-written state |
+| D83 | Reaching the API | **Vite dev proxy `/api` -> `127.0.0.1:5000`** (Nginx does the same in production) | direct calls + CORS | Same origin: no CORS, the httpOnly refresh cookie just works |
+| D84 | Session | **Access token in memory; `/auth/refresh` on page load; on `401 TOKEN_EXPIRED` refresh once and retry; parallel refreshes share one call** | localStorage | XSS can't read it. The shared refresh matters: refresh tokens rotate, so two parallel refreshes (React StrictMode runs effects twice) would log the user out |
+| D85 | Live seats | **Poll the event every 5 s** | SSE, WebSockets | The detail is cached server-side and the seat number is one Redis read, so polling is cheap |
+| D86 | Checkout | **Countdown from the server's `secondsLeft`** (immune to a wrong client clock); **Idempotency-Key per attempt in sessionStorage per hold** (a refresh mid-payment reuses it; a decline starts a new attempt); "simulate decline" toggle | client timer, new key per click | Each piece maps to a backend guarantee |
+| D87 | Pages | Events (upcoming/past, pages), event detail, login/register, checkout, my bookings, organizer: my events, create/edit, bookings per event | fewer | Covers every API; role changes stay API-only |
+| D88 | Styling | **Tailwind 4 only** (`@tailwindcss/vite`) | + shadcn/ui | Few screens |
+| D89 | Errors | **One map from API error codes to messages** (`src/api/errors.js`); 429 shows a live "try again in N s" | raw messages | Uses the machine-readable codes from Phase 1 |
+| D90 | Proof | **`npm run build` + `frontend/scripts/walkthrough.mjs`**: playwright-core drives the installed Edge (no browser download, no test framework) through 12 flows, checks the screen and saves `docs/screenshots/*.png` | Playwright test suite | 12 of 12 pass; screenshots double as README images |
+
+Implementation details: routes in `src/main.jsx`, guards in `components/Layout.jsx` (`RequireAuth` with roles; the server still enforces everything), all requests through `src/api/client.js`. `crypto.randomUUID` exists only on https/localhost, so the client has a v4 fallback for LAN access. The organizer edit form PATCHes only changed fields (resending `totalSeats` during a live sale would be refused). `datetime-local` inputs are converted between local time and UTC ISO. The walkthrough fast-forwards one hold's expiry in Redis instead of shortening every hold. Also: demo events got real descriptions; the build is ~100 KB of gzipped JS.
+
 ## D3. Testing approach
 - **Phase:** 0 (Planning)
 - **Chosen:** No test framework (no Jest/Mocha). User is new to testing and delegated the choice. Correctness is proven by a plain Node script (oversell check) plus k6 load tests, both inside `/benchmarks`.

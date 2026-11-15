@@ -81,13 +81,19 @@
   attempt 4, missing booking fails once with no retries, requeue finds and sends a lost one). Phase 5 suites re-run: 66/66
   and oversell 0 oversold. **Phase 7 complete.**
 
+- Phase 8: D81–D90 (user delegated the remaining decisions: "from here ur wish complete the entire project").
+  React 19 + Vite 8 + Tailwind 4 + TanStack Query + React Router 7 in frontend/: events (tabs, pages, live seats),
+  event detail (polls every 5 s), login/register, checkout (server-anchored countdown, idempotency key per attempt,
+  decline demo), my bookings (email sent badge), organizer dashboard/form/bookings. Build passes; browser walkthrough
+  (frontend/scripts/walkthrough.mjs, real Edge): 12 of 12 flows pass, screenshots in docs/screenshots/. **Phase 8 complete.**
+
 ## Current step
-- Phase 8: Frontend (waiting for batched decisions)
+- Phase 9: Dockerize (production Compose)
 
 ## Next
-- Phase 8: React (Vite) + Tailwind: events list/detail with live seats, login/register, hold countdown, pay with an
-  Idempotency-Key per attempt, my bookings, organizer dashboard
-- Phase 9: dev containers need `restart: unless-stopped` (Mongo didn't come back after a Docker restart)
+- Phase 9: multi-stage images, one Compose file for the whole stack, `restart: unless-stopped` (Mongo didn't come back
+  after a Docker restart), Redis AOF everysec (D64), healthchecks + depends_on
+- Phase 10: Nginx serves the SPA and load-balances /api over 3 API instances, TRUST_PROXY=true
 - Phase 9: Redis AOF everysec (D64), replica-set init in the production Compose file
 
 ## Phases
@@ -99,7 +105,7 @@
 - [x] Phase 5 Booking engine
 - [x] Phase 6 Rate limiting
 - [x] Phase 7 Queue and worker
-- [ ] Phase 8 Frontend
+- [x] Phase 8 Frontend
 - [ ] Phase 9 Dockerize
 - [ ] Phase 10 Nginx and scaling
 - [ ] Phase 11 Final benchmarks and polish
