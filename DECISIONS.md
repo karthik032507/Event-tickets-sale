@@ -246,6 +246,19 @@ Implementation details: Redis keys `event:{id}:seats` (no TTL), `hold:{holdId}` 
 
 Implementation details: keys `rl:{name}:{client}` (D10), TTL = window, so idle clients clean themselves up; `RATE_LIMIT_ENABLED=false` switches it off for benchmarks (like `CACHE_ENABLED`). The per-email login limiter runs after validation, so the email is normalized (`ADMIN@X.COM` and `admin@x.com` share one key). Found while testing: Node reports IPv4 clients on a dual-stack socket as `::ffff:127.0.0.1`, so `byIp` strips the prefix. For the overhead benchmark the per-IP read limit is raised to 100 million (k6 is one IP), so the run measures the Lua round trip, not 429s. Functional test scripts that log in more than 5 times a minute must run the API with `RATE_LIMIT_ENABLED=false`.
 
+## D74–D80. Phase 7 batch: Queue, worker, confirmation email (all recommended options chosen)
+| # | Decision | Chosen | Alternatives | Why |
+|---|---|---|---|---|
+| D74 | Queue library | **BullMQ** (6.x) on the existing Redis, queue `emails` (keys `bull:emails:*`) | Redis list + own loop, RabbitMQ | Retries, backoff, delayed and failed job states for free, no new infrastructure |
+| D75 | When the job is added | **After the booking transaction commits** (`payForHold`, step 6) | inside the transaction | A job for a rolled-back booking would email a ghost. Remaining gap (crash between commit and `add`, or Redis down at that moment) is closed by `npm run email:requeue` |
+| D76 | Worker | **Separate process `src/worker.js`** (`npm run worker`), same codebase, concurrency 5 | inside the API | Slow or broken SMTP can't slow a booking response; scales on its own |
+| D77 | Retries | **5 attempts, exponential backoff from 2 s** (2, 4, 8, 16 s); completed jobs kept 1 day, failed 1 week | none | Email providers flake; the booking itself is already safe |
+| D78 | No duplicate emails | **jobId = bookingId** (BullMQ ignores a second job with the same id) **+ `booking.confirmationSentAt`**, checked by the worker before sending | random ids | The job id only protects while BullMQ keeps the job; the booking field protects forever. Delivery is at-least-once: a crash between send and the update can repeat one email, never lose one |
+| D79 | Mail transport | **Nodemailer; real SMTP when `SMTP_HOST` is set, otherwise Ethereal** (fake inbox, preview link per email) | Mailtrap, console only | No signup, real SMTP path exercised, demo-able |
+| D80 | Proof | **18 checks**: send + preview link, dedupe, worker down during pay, SMTP down -> retries -> recovery, unrecoverable job, repair script | happy path only | Every failure mode is shown, not assumed |
+
+Implementation details: the API's queue connection uses `enableOfflineQueue: false`, so a Redis outage makes `add()` fail at once instead of hanging the payment response; `enqueueBookingEmail` never throws (the booking is paid, the email must not turn it into an error). The worker's connection needs `maxRetriesPerRequest: null` (BullMQ uses blocking commands). A missing booking throws `UnrecoverableError` (no retries). `npm run email:requeue` queues bookings older than 2 minutes with `confirmationSentAt: null` and retries failed jobs. Found while testing: the worker crashed every job with "Schema hasn't been registered for model User" because `populate()` needs the referenced models registered in that process; the API registers them through its routes, the worker now imports them itself. BullMQ stores `attemptsMade` as `atm` in the job hash. `msgpackr-extract` (optional native speed-up pulled in by BullMQ) was left unapproved; it falls back to pure JS.
+
 ## D3. Testing approach
 - **Phase:** 0 (Planning)
 - **Chosen:** No test framework (no Jest/Mocha). User is new to testing and delegated the choice. Correctness is proven by a plain Node script (oversell check) plus k6 load tests, both inside `/benchmarks`.

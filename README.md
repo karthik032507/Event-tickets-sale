@@ -36,6 +36,7 @@ npm install
 npm run seed:admin                               # first admin account
 npm run seed:events                              # demo events, dates relative to today
 npm run dev                                      # API on http://localhost:5000
+npm run worker:dev                               # second terminal: email worker (preview links in its log)
 npm run test:oversell                            # second terminal: 500 users race for 100 seats, expect 0 oversold
 ```
 

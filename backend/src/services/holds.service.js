@@ -5,6 +5,7 @@ import { Booking } from "../models/booking.model.js";
 import * as holdStore from "../redis/holdStore.js";
 import * as payments from "./payment.service.js";
 import { loadEvent } from "./events.service.js";
+import { enqueueBookingEmail } from "../queues/emailQueue.js";
 import { HOLD_SECONDS } from "../config/booking.js";
 import { AppError } from "../utils/AppError.js";
 import { logger } from "../utils/logger.js";
@@ -157,6 +158,10 @@ export async function payForHold({ userId, holdId, idempotencyKey, simulateFailu
   await holdStore.endHold(holdId, "paying", false).catch((err) => {
     logger.warn({ holdId, reason: err.message }, "Hold cleanup failed, the sweeper will finish it");
   });
+
+  // 6. Confirmation email: queued only now that the booking is committed (D75). The worker sends it;
+  // this request doesn't wait for SMTP. Replays (step 1) return early, so they never queue a second one.
+  await enqueueBookingEmail(booking._id);
   return { booking: booking.toJSON(), replayed: false };
 }
 

@@ -25,6 +25,13 @@ const envSchema = z.object({
   READ_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(120),
   // D69: true only behind Nginx (Phase 10), so req.ip comes from X-Forwarded-For. Never on a directly exposed server.
   TRUST_PROXY: z.stringbool().default(false),
+  // D79: email. No SMTP_HOST in development = Ethereal, a fake SMTP inbox (every email gets a preview link).
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().default(587),
+  SMTP_SECURE: z.stringbool().default(false), // true = TLS from the start (port 465)
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  MAIL_FROM: z.string().default("Flash Sale Tickets <no-reply@flashsale.dev>"),
 });
 
 const result = envSchema.safeParse(process.env);

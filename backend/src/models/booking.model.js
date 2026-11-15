@@ -12,8 +12,11 @@ const bookingSchema = new mongoose.Schema(
     totalAmount: { type: Number, required: true, min: 0 },
     idempotencyKey: { type: String, required: true }, // D61
     paymentId: { type: String, required: true }, // from the (mock) payment provider
+    // Set by the email worker after the confirmation went out. Lets a retry or a re-queue skip a
+    // booking that was already emailed (D78), long after BullMQ has deleted the finished job.
+    confirmationSentAt: { type: Date, default: null },
   },
-  // Bookings are never edited: no updatedAt, no __v version key.
+  // The booking itself is never edited (only confirmationSentAt is filled in later): no updatedAt, no __v.
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );
 

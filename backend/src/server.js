@@ -4,6 +4,7 @@ import { connectDB, disconnectDB } from "./config/db.js";
 import { connectRedis, disconnectRedis } from "./config/redis.js";
 import { app } from "./app.js";
 import { startHoldSweeper, stopHoldSweeper } from "./jobs/holdSweeper.js";
+import { emailQueue } from "./queues/emailQueue.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000; // D29
 
@@ -35,6 +36,7 @@ async function shutdown(signal) {
 
   // Stop accepting new connections; the callback runs once in-flight requests are done.
   server.close(async () => {
+    await emailQueue.close(); // the queue's own Redis connection
     await disconnectDB();
     await disconnectRedis();
     logger.info("Shutdown complete");

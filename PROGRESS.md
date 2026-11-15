@@ -73,12 +73,21 @@
   without trust proxy, Redis down -> allowed, 50 parallel logins -> exactly 5 pass). Overhead measured with the k6 runner
   (third mode): see BENCHMARKS.md. **Phase 6 complete.**
 
+- Phase 7: D74–D80 decided. BullMQ queue `emails` (src/queues/emailQueue.js), job queued after the booking commits,
+  jobId = bookingId; separate worker process (src/worker.js, npm run worker) with Nodemailer (Ethereal in dev, SMTP via env),
+  5 attempts with exponential backoff, booking.confirmationSentAt for duplicate-proof sends, npm run email:requeue repair
+  script. All 18 checks pass (pay 201 in ~0.4 s without waiting for SMTP, preview link, replay and re-add queue nothing,
+  re-queued sent booking skipped, worker down -> job waits -> sent on restart, SMTP down -> backoff 2 s/4 s -> recovers on
+  attempt 4, missing booking fails once with no retries, requeue finds and sends a lost one). Phase 5 suites re-run: 66/66
+  and oversell 0 oversold. **Phase 7 complete.**
+
 ## Current step
-- Phase 7: Queue and worker (waiting for batched decisions)
+- Phase 8: Frontend (waiting for batched decisions)
 
 ## Next
-- Phase 7: BullMQ queue for the confirmation email, separate worker process, Nodemailer (Ethereal/Mailtrap for dev), retries + backoff
-- Hold expiry stays on the sorted set + sweeper (D58), not on BullMQ delayed jobs
+- Phase 8: React (Vite) + Tailwind: events list/detail with live seats, login/register, hold countdown, pay with an
+  Idempotency-Key per attempt, my bookings, organizer dashboard
+- Phase 9: dev containers need `restart: unless-stopped` (Mongo didn't come back after a Docker restart)
 - Phase 9: Redis AOF everysec (D64), replica-set init in the production Compose file
 
 ## Phases
@@ -89,7 +98,7 @@
 - [x] Phase 4 Redis caching
 - [x] Phase 5 Booking engine
 - [x] Phase 6 Rate limiting
-- [ ] Phase 7 Queue and worker
+- [x] Phase 7 Queue and worker
 - [ ] Phase 8 Frontend
 - [ ] Phase 9 Dockerize
 - [ ] Phase 10 Nginx and scaling
