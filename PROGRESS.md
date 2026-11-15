@@ -92,12 +92,16 @@
   restart policies, init, secrets from root .env), X-Served-By + instance log field. Verified: 12/12 browser flows via
   Nginx, AOF survives a Redis restart, kill -9 -> auto-restart, docker stop -> graceful shutdown. **Phase 9 complete.**
 
+- Phase 10: D97–D101. api1/api2/api3 behind Nginx (round robin, keepalive, passive health checks, resolve, retries only
+  for safe requests), TRUST_PROXY. Verified 10/10/10 distribution; oversell test inside Docker across 3 instances:
+  0 oversold, 0 double bookings in 3 of 3 runs (500 holds answered in ~0.75 s). Found + fixed a keep-alive race
+  (Node 5 s < Nginx idle -> 1 POST in 500 got 502): Node keepAliveTimeout 65 s > Nginx 30 s. **Phase 10 complete.**
+
 ## Current step
-- Phase 10: Nginx load balancing over 3 API instances
+- Phase 11: final benchmarks (1 vs 3 instances, failover) and final README
 
 ## Next
-- Phase 10: api2/api3, round robin, failover test (stop one instance under load), oversell test across instances
-- Phase 11: final benchmarks inside Docker (1 vs 3 instances), README architecture + API table
+- Phase 12: resume + interview pack (notes PDF)
 - Phase 9: Redis AOF everysec (D64), replica-set init in the production Compose file
 
 ## Phases
@@ -111,6 +115,6 @@
 - [x] Phase 7 Queue and worker
 - [x] Phase 8 Frontend
 - [x] Phase 9 Dockerize
-- [ ] Phase 10 Nginx and scaling
+- [x] Phase 10 Nginx and scaling
 - [ ] Phase 11 Final benchmarks and polish
 - [ ] Phase 12 Resume and interview pack

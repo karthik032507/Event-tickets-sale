@@ -287,6 +287,17 @@ Implementation details: routes in `src/main.jsx`, guards in `components/Layout.j
 
 Verified: 12 of 12 browser flows through Nginx on :8080; a value written to Redis survives `docker compose restart redis` (AOF); `kill -9` of Node inside api1 -> container restarted and healthy again; `docker compose stop api1` logs the full graceful shutdown. Seeding inside Docker: `docker compose run --rm api1 node src/scripts/seedAdmin.js` (and `seedEvents.js`).
 
+## D97–D101. Phase 10: Nginx + 3 API instances (decided by Claude, user delegated)
+| # | Decision | Chosen | Alternatives | Why |
+|---|---|---|---|---|
+| D97 | Instances | **3 explicit services `api1..3`** (YAML anchor, one image) | `--scale api=3` | Named instances show up in `X-Served-By` and logs; matches the planned "3 counters" picture |
+| D98 | Balancing | **Round robin** (Nginx default), `keepalive 64` upstream connections, passive health checks `max_fails=3 fail_timeout=10s`, `resolve` with Docker's DNS (re-resolved every 10 s) | `least_conn`, `ip_hash` | Requests are short and similar; no stickiness needed because the APIs are stateless |
+| D99 | Retries | **`proxy_next_upstream error timeout`**, no `non_idempotent` | retry everything | A GET is retried on another instance when one is down; a POST that may have run is never resent (could hold seats twice) |
+| D100 | Keep-alive | **Node `keepAliveTimeout` 65 s, `headersTimeout` 66 s > Nginx upstream `keepalive_timeout` 30 s** | defaults (Node 5 s) | Found by the 3-instance oversell test: 1 POST in 500 got a 502 from the keep-alive race. The proxy must close idle connections first |
+| D101 | Client IP | **Nginx appends `$proxy_add_x_forwarded_for`; API `TRUST_PROXY=true` (trust 1 hop)** | trust all hops | Express takes the entry Nginx wrote; forged entries from the client are ignored |
+
+Verified: 30 requests -> 10 / 10 / 10 across api1/api2/api3; the oversell test through Nginx across 3 instances: 0 oversold, 0 double bookings in 3 of 3 runs, 0 bad-gateway responses after the keep-alive fix. Compose overrides (`MONGO_URI`, `READ_LIMIT_PER_MIN`, `API_UPSTREAMS`) let the Phase 11 benchmark run the same stack against a separate database and with 1 or 3 instances.
+
 ## D3. Testing approach
 - **Phase:** 0 (Planning)
 - **Chosen:** No test framework (no Jest/Mocha). User is new to testing and delegated the choice. Correctness is proven by a plain Node script (oversell check) plus k6 load tests, both inside `/benchmarks`.

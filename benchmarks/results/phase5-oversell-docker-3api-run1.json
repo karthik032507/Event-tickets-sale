@@ -1,0 +1,115 @@
+{
+  "test": "Phase 5 oversell test (D66)",
+  "date": "2026-11-15T18:15:36.883Z",
+  "setup": {
+    "users": 500,
+    "seats": 100,
+    "quantityPerHold": 1,
+    "api": "single Node process (npm run dev)"
+  },
+  "naiveReadCheckWrite": {
+    "granted": 500,
+    "counter": -400,
+    "oversold": 400
+  },
+  "luaEngine": {
+    "holdResponses": {
+      "201": 100,
+      "SOLD_OUT": 400
+    },
+    "counterAfterHolds": 0,
+    "paymentsFirstRound": {
+      "newBookings": 100,
+      "replays": 0,
+      "inProgress": 100,
+      "other": []
+    },
+    "retriesReplayed": 100,
+    "differentKeyOnPaidHold": {
+      "HOLD_ALREADY_PAID": 10
+    },
+    "mongo": {
+      "bookings": 100,
+      "seatsSold": 100,
+      "soldSeatsField": 100
+    },
+    "oversold": 0,
+    "doubleBookings": 0
+  },
+  "cost": {
+    "holdRace": {
+      "ms": 778,
+      "mongo": {
+        "queries": 11,
+        "inserts": 0,
+        "updates": 0
+      }
+    },
+    "paymentsFirstRound": {
+      "ms": 3978,
+      "mongo": {
+        "queries": 299,
+        "inserts": 100,
+        "updates": 1212
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "exactly 100 holds granted",
+      "ok": true,
+      "detail": "100 granted"
+    },
+    {
+      "name": "the other 400 got SOLD_OUT",
+      "ok": true,
+      "detail": "{\"201\":100,\"SOLD_OUT\":400}"
+    },
+    {
+      "name": "Redis counter is 0 after the race",
+      "ok": true,
+      "detail": "counter = 0"
+    },
+    {
+      "name": "first round: exactly one new booking per hold",
+      "ok": true,
+      "detail": "{\"newBookings\":100,\"replays\":0,\"inProgress\":100,\"other\":[]}"
+    },
+    {
+      "name": "every retry with the same key returned the booking again",
+      "ok": true,
+      "detail": "100 replayed"
+    },
+    {
+      "name": "each hold maps to exactly one booking id",
+      "ok": true,
+      "detail": "sizes: 1"
+    },
+    {
+      "name": "a different key on a paid hold is refused",
+      "ok": true,
+      "detail": "{\"HOLD_ALREADY_PAID\":10}"
+    },
+    {
+      "name": "MongoDB: 100 bookings for 100 seats",
+      "ok": true,
+      "detail": "100 bookings, 100 seats"
+    },
+    {
+      "name": "MongoDB: no hold or user booked twice",
+      "ok": true,
+      "detail": "100 distinct holds, 100 distinct users"
+    },
+    {
+      "name": "event.soldSeats = 100",
+      "ok": true,
+      "detail": "soldSeats = 100"
+    },
+    {
+      "name": "Redis counter still 0",
+      "ok": true,
+      "detail": "counter = 0"
+    }
+  ],
+  "passed": true
+}

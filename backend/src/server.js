@@ -16,6 +16,13 @@ const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, "API server listening");
 });
 
+// Behind Nginx, idle connections are reused. Node's default keep-alive (5 s) is SHORTER than Nginx's
+// (30 s, see nginx/default.conf.template), so Node could close a connection at the very moment Nginx sends
+// a request on it -> "connection reset" -> 502 (found by the oversell test: 1 POST in 500).
+// Rule: the server behind a proxy keeps idle connections open LONGER than the proxy, so the proxy closes first.
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000; // must be above keepAliveTimeout
+
 // Every 5 s: give back the seats of expired holds (D58).
 startHoldSweeper();
 

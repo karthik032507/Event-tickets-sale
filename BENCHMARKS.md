@@ -138,6 +138,31 @@ The times include Docker Desktop's port forwarding (13-18 ms per database call o
   `soldSeats` update out of the transaction (Booking insert + unique indexes only, with a repair job). Not changed now:
   correctness first, and the hold path, the real flash-sale load, is unaffected.
 
+### Re-run in Phase 10: 3 API instances behind Nginx, everything inside Docker
+Same script, run in a container on the production stack (`docker compose run --rm -e API_URL=http://web/api/v1 api1 node src/scripts/oversellTest.js`),
+so every request crosses Nginx and lands on api1, api2 or api3 in turn. Now the only thing that can stop an oversell is
+Redis atomicity: three separate Node processes race for the same counter. Raw files: `phase5-oversell-docker-3api-run{1,2,3}.json`.
+
+| 3 instances, inside Docker | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Holds granted / `SOLD_OUT` | 100 / 400 | 100 / 400 | 100 / 400 |
+| 500 concurrent holds answered in | 0.78 s | 1.61 s | 0.74 s |
+| MongoDB queries during the hold race | 11 | 10 | 10 |
+| 200 double-click payments answered in | 4.0 s | 4.3 s | 3.2 s |
+| Transaction attempts for 100 payments (write conflicts) | 1,212 | 1,145 | 1,059 |
+| **Oversold / double bookings** | **0 / 0** | **0 / 0** | **0 / 0** |
+
+Without Docker Desktop's port forwarding, holds are ~4x faster than in the Phase 5 table (0.7 s vs 2.7-3.5 s for 500) and the
+hot-document contention is lower (~11 attempts per payment instead of ~19), but it doesn't go away: it's inherent to updating one
+document in many transactions at once.
+
+**Bug found by this test:** the first series had one `POST /holds` out of 500 answered with **502** by Nginx. Nginx log:
+`Connection reset by peer while reading response header from upstream`. Cause: a keep-alive race. Nginx reuses idle connections to
+the APIs; Node closes idle connections after 5 s by default; Nginx sent the request on a connection Node was closing at that
+moment. Nginx correctly didn't retry it on another instance (a POST may have been executed). Fix: Node's `keepAliveTimeout`
+(65 s) is now longer than Nginx's upstream `keepalive_timeout` (30 s), so the proxy always closes first. After the fix: 3 of 3
+runs clean, 0 bad-gateway responses, including after an 8 s idle gap that used to trigger it.
+
 ### Rerun
 ```bash
 cd backend && npm run dev                      # terminal 1

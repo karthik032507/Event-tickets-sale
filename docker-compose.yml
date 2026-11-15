@@ -10,7 +10,9 @@ name: flashsale
 x-node-env: &node-env
   NODE_ENV: production
   PORT: 5000
-  MONGO_URI: mongodb://mongo:27017/flashsale?directConnection=true   # service names, not localhost
+  # Service names, not localhost. Overridable so benchmarks can use a separate database (flashsale_bench).
+  MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/flashsale?directConnection=true}
+  READ_LIMIT_PER_MIN: ${READ_LIMIT_PER_MIN:-120}   # benchmarks raise it: k6 is a single IP
   REDIS_HOST: redis
   REDIS_PORT: 6379
   CLIENT_ORIGIN: ${PUBLIC_URL:-http://localhost:8080}
@@ -49,6 +51,24 @@ services:
     build: ./backend         # built once; the other Node services reuse flashsale-backend:latest
     environment: { <<: *node-env, INSTANCE_ID: api1 }
 
+  # Phase 10: identical, stateless copies. Holds, counters, sessions and rate limits all live in Redis,
+  # so any instance can serve any request, and the hold sweeper can run in all three (exactly-once, D58).
+  api2:
+    <<: *api
+    environment: { <<: *node-env, INSTANCE_ID: api2 }
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      api1: { condition: service_started }
+
+  api3:
+    <<: *api
+    environment: { <<: *node-env, INSTANCE_ID: api3 }
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      api1: { condition: service_started }
+
   worker:
     <<: *api
     command: ["node", "src/worker.js"]
@@ -66,10 +86,17 @@ services:
     ports:
       - "8080:80"            # the ONLY published port: everything else is reachable only inside Docker
     environment:
+      # Round robin over the 3 instances. max_fails/fail_timeout: after 3 failed tries, skip that
+      # instance for 10 s (passive health check), then try it again.
+      # (Overridable: the scaling benchmark runs the same stack with only api1 here.)
       API_UPSTREAMS: >-
-        server api1:5000 resolve max_fails=3 fail_timeout=10s;
+        ${API_UPSTREAMS:-server api1:5000 resolve max_fails=3 fail_timeout=10s;
+        server api2:5000 resolve max_fails=3 fail_timeout=10s;
+        server api3:5000 resolve max_fails=3 fail_timeout=10s;}
     depends_on:
       api1: { condition: service_healthy }
+      api2: { condition: service_healthy }
+      api3: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
       interval: 10s

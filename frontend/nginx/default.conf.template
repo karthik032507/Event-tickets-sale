@@ -10,6 +10,9 @@ upstream api {
     # Default algorithm: round robin, one request to each server in turn.
     ${API_UPSTREAMS}
     keepalive 64;   # reuse connections to the APIs instead of opening one per request
+    # Close an idle API connection after 30 s: shorter than Node's 65 s, so Nginx always closes first and
+    # never sends a request on a connection Node is closing (that race caused a 502 before).
+    keepalive_timeout 30s;
 }
 
 server {
