@@ -102,8 +102,11 @@
   ceiling (every API ~100%, Nginx 123%). Final README: results, screenshots, architecture, booking flow, API table,
   decisions, limitations. **Phase 11 complete.**
 
+- Phase 12: resume bullets (measured only), 60-second pitch, system-design outline, four debugging stories and next steps,
+  added to the personal revision notes PDF (git-ignored). **Phase 12 complete. Project complete.**
+
 ## Current step
-- Phase 12: resume + interview pack (notes PDF, personal; not in the repo)
+- Done. Optional: push to GitHub (create an empty repo, then `git remote add origin <url>` and `git push -u origin main`).
 - Phase 9: Redis AOF everysec (D64), replica-set init in the production Compose file
 
 ## Phases
@@ -119,4 +122,4 @@
 - [x] Phase 9 Dockerize
 - [x] Phase 10 Nginx and scaling
 - [x] Phase 11 Final benchmarks and polish
-- [ ] Phase 12 Resume and interview pack
+- [x] Phase 12 Resume and interview pack
