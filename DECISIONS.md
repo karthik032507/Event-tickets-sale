@@ -303,4 +303,12 @@ Verified: 30 requests -> 10 / 10 / 10 across api1/api2/api3; the oversell test t
 - **Chosen:** No test framework (no Jest/Mocha). User is new to testing and delegated the choice. Correctness is proven by a plain Node script (oversell check) plus k6 load tests, both inside `/benchmarks`.
 - **Alternatives:** Jest/Vitest + Supertest (unit and API tests); k6 only.
 - **Why:** Less to learn, and every script produces a number we can explain. Can be revisited after Phase 5 if user wants to learn a framework.
-- **Interview line:** "I verified no overselling by firing 1000 concurrent booking requests at 100 seats and counting confirmed bookings: oversold = 0."
+- **Interview line (as measured):** "I verified no overselling by having 500 users race for 100 seats, each winner paying twice at once, across 3 API instances: 100 bookings, 0 oversold, 0 double bookings. The naive read-then-write version oversold by 400."
+- **Outcome:** kept for the whole project. Proofs are scripts that print PASS/FAIL and save JSON: `npm run test:oversell`, the functional PowerShell suites used during development, `frontend/scripts/walkthrough.mjs` (12 browser flows), and the k6 runners.
+
+## D102–D104. Phase 11: Final benchmarks (decided by Claude)
+| # | Decision | Chosen | Why |
+|---|---|---|---|
+| D102 | What to measure at the end | **The production stack itself** (Nginx + cache + limiter + live seats), 1 vs 3 instances, plus a failover run | Numbers for what actually ships, not a stripped-down API |
+| D103 | Load | **100 VUs** (50 would not saturate 3 instances), same read script as Phase 4, separate `flashsale_bench` DB, read limit raised because k6 is one IP | Comparable to earlier runs; demo data untouched |
+| D104 | Reporting | **Median of 3, CPU per container, honest ceiling**: 1.53x measured, explained by every process sharing one laptop; linear scaling on separate machines is stated as expected, not measured | Only measured claims |

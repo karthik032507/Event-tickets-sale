@@ -97,11 +97,13 @@
   0 oversold, 0 double bookings in 3 of 3 runs (500 holds answered in ~0.75 s). Found + fixed a keep-alive race
   (Node 5 s < Nginx idle -> 1 POST in 500 got 502): Node keepAliveTimeout 65 s > Nginx 30 s. **Phase 10 complete.**
 
-## Current step
-- Phase 11: final benchmarks (1 vs 3 instances, failover) and final README
+- Phase 11: D102–D104. benchmarks/run-scale-bench.ps1 on the production stack: 1 -> 3 instances 1,446 -> 2,211 req/s
+  (1.53x), p95 97 -> 68 ms; failover (api2 stopped mid-load) 65,454 requests, 0 failed. CPU shows the laptop is the
+  ceiling (every API ~100%, Nginx 123%). Final README: results, screenshots, architecture, booking flow, API table,
+  decisions, limitations. **Phase 11 complete.**
 
-## Next
-- Phase 12: resume + interview pack (notes PDF)
+## Current step
+- Phase 12: resume + interview pack (notes PDF, personal; not in the repo)
 - Phase 9: Redis AOF everysec (D64), replica-set init in the production Compose file
 
 ## Phases
@@ -116,5 +118,5 @@
 - [x] Phase 8 Frontend
 - [x] Phase 9 Dockerize
 - [x] Phase 10 Nginx and scaling
-- [ ] Phase 11 Final benchmarks and polish
+- [x] Phase 11 Final benchmarks and polish
 - [ ] Phase 12 Resume and interview pack

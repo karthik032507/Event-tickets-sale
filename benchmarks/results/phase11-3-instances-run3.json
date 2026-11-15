@@ -1,0 +1,11 @@
+{
+  "label": "3-instances-run3",
+  "requests": 73492,
+  "rps": 2426,
+  "p50": 37.87,
+  "p95": 65.48,
+  "p99": 84.26,
+  "listP95": 65.46,
+  "detailP95": 65.49,
+  "failRate": 0
+}

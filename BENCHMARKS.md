@@ -208,3 +208,61 @@ pwsh benchmarks/run-cache-bench.ps1        # ~8 minutes, 3 modes; summary in ben
 
 ### Resume line (measured)
 > Redis sliding-window rate limiting (per user / per IP, exact `Retry-After`): 50 parallel login attempts -> exactly 5 pass, 45 blocked; measured cost under full load: 2,212 -> 1,493 req/s, p95 42 -> 51 ms.
+
+---
+
+## Phase 11: Production stack, 1 vs 3 API instances behind Nginx, and failover
+
+**Question:** what does horizontal scaling buy on the real deployment (Nginx + cache + rate limiter + live seat counts), and does
+the system keep answering when an instance dies under load?
+
+### Setup
+| | |
+|---|---|
+| Stack | `docker-compose.yml` as shipped: Nginx 1.29 -> API instances (Node 24, production mode) -> MongoDB 7 replica set + Redis 7 (AOF). Cache ON, rate limiter ON |
+| Changed for the test | Separate `flashsale_bench` database (1,000 events); per-IP read limit raised (k6 is one IP); email worker stopped |
+| 1 instance | Nginx upstream = api1 only; api2/api3 stopped |
+| 3 instances | Nginx round robin over api1/api2/api3 |
+| Load | k6 2.3.0 inside Docker, **100 VUs**, no pause, list page + event detail per iteration (same script as Phase 4), 5 s warm-up, 3 × 30 s, median |
+| Machine | Intel i5-13420H (4 performance + 4 efficiency cores, 12 threads), 16 GB; everything (k6, Nginx, APIs, DBs) on this one laptop |
+| Script | `benchmarks/run-scale-bench.ps1`; raw results `benchmarks/results/phase11-*.json` |
+
+### Results (median of 3 runs)
+| Metric | 1 instance | 3 instances | Change |
+|---|---|---|---|
+| Throughput | 1,446 req/s | **2,211 req/s** | **1.53x** |
+| p50 latency | 64.9 ms | 42.8 ms | 34% lower |
+| **p95 latency** | 96.8 ms | **68.2 ms** | **30% lower** |
+| p99 latency | 118.5 ms | 86.2 ms | 27% lower |
+| Failed requests | 0% | 0% | |
+
+All runs: 1 instance 1,434 / 1,446 / 1,591 req/s (p95 96.8 / 96.9 / 80.5 ms); 3 instances 2,071 / 2,211 / 2,426 req/s (p95 85.9 / 68.2 / 65.5 ms).
+
+### Failover (3 instances, api2 stopped at 10 s and started again at ~22 s, during a 30 s run)
+| Requests | Failed | Throughput | p95 | Nginx 5xx |
+|---|---|---|---|---|
+| 65,454 | **0** | 2,160 req/s | 71.1 ms | 0 |
+
+`docker compose stop` lets api2 finish its in-flight requests (graceful shutdown); new requests to it are refused, Nginx retries
+those GETs on api1/api3 (`proxy_next_upstream error`) and stops sending to api2 for 10 s (passive health check). When api2
+comes back, Nginx re-resolves its address and uses it again.
+
+### Why 1.5x and not 3x
+CPU per container mid-run (`docker stats`, 100% = one core): 1 instance: api1 102%, Nginx 61%, Redis 19%. 3 instances: api1/2/3
+**~100% each**, Nginx 123%, Redis 54%, plus k6. Every API is saturated in both cases, so the extra throughput is bounded by the
+**laptop**, not the design: k6, Nginx, three Node processes and Redis share 4 performance cores (hyper-threads and efficiency cores
+do less work per "100%"), so each request costs an API about twice the CPU time it did alone. Nothing in the app serializes
+the instances (they share no memory; Redis was at 54% of a core). On separate machines scaling should be much closer to linear,
+but that was **not measured** here, so the measured claim is 1.53x.
+
+Consistency with earlier numbers: 1 instance here (1,446 req/s) matches Phase 6's "cache ON + limiter ON" result (1,493 req/s)
+with Nginx and live seat counts added, and the Phase 4/6 cache-only number (2,212 req/s) had neither the limiter nor the proxy.
+
+### Rerun
+```bash
+docker compose up -d --build
+pwsh benchmarks/run-scale-bench.ps1        # ~7 minutes; puts the stack back to normal at the end
+```
+
+### Resume line (measured)
+> Scaled to 3 stateless API instances behind Nginx: **1.5x throughput (1,446 -> 2,211 req/s) and 30% lower p95 (97 -> 68 ms)** on a single laptop, and **0 failed requests out of 65,454** when an instance was stopped mid-load.
