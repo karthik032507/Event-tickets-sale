@@ -19,6 +19,12 @@ export const app = express();
 // reachable server would let anyone pick their own IP and dodge the rate limits (D69).
 if (env.TRUST_PROXY) app.set("trust proxy", 1); // 1 = exactly one proxy in front of us
 
+// 0. Which instance answered (visible in DevTools): shows Nginx spreading requests over api1/api2/api3.
+app.use((req, res, next) => {
+  res.set("X-Served-By", env.INSTANCE_ID);
+  next();
+});
+
 // 1. Request logging (method, url, status, response time). Health checks are skipped: they'd flood the logs.
 app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === "/health" } }));
 

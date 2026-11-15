@@ -1,0 +1,109 @@
+# The whole system in containers (production-style). Development uses docker-compose.dev.yml instead.
+#   cp .env.example .env        # then fill in the secrets
+#   docker compose up -d --build
+#   docker compose run --rm api1 node src/scripts/seedAdmin.js
+#   docker compose run --rm api1 node src/scripts/seedEvents.js
+#   open http://localhost:8080
+name: flashsale
+
+# Settings shared by every Node container (API instances and the worker). One image, different commands.
+x-node-env: &node-env
+  NODE_ENV: production
+  PORT: 5000
+  MONGO_URI: mongodb://mongo:27017/flashsale?directConnection=true   # service names, not localhost
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  CLIENT_ORIGIN: ${PUBLIC_URL:-http://localhost:8080}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}   # compose refuses to start without it
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in .env}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}      # true once served over HTTPS
+  TRUST_PROXY: "true"                         # behind Nginx: the client IP comes from X-Forwarded-For (D69)
+  ADMIN_NAME: ${ADMIN_NAME:-Admin}
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+  SMTP_HOST: ${SMTP_HOST:-}                   # empty = Ethereal fake inbox
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  MAIL_FROM: ${MAIL_FROM:-Flash Sale Tickets <no-reply@flashsale.dev>}
+
+x-api: &api
+  image: flashsale-backend:latest
+  restart: unless-stopped
+  init: true                 # a tiny init as PID 1: forwards SIGTERM to Node and reaps zombie processes
+  stop_grace_period: 15s     # server.js finishes in-flight requests within 10 s
+  depends_on:
+    mongo: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5000/health"]
+    interval: 10s
+    timeout: 3s
+    retries: 3
+    start_period: 20s
+
+services:
+  api1:
+    <<: *api
+    build: ./backend         # built once; the other Node services reuse flashsale-backend:latest
+    environment: { <<: *node-env, INSTANCE_ID: api1 }
+
+  worker:
+    <<: *api
+    command: ["node", "src/worker.js"]
+    environment: { <<: *node-env, INSTANCE_ID: worker }
+    healthcheck: { disable: true }   # no HTTP server; Compose restarts it if the process exits
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      api1: { condition: service_started }   # api1 builds the shared image first
+
+  web:
+    build: ./frontend
+    image: flashsale-web:latest
+    restart: unless-stopped
+    ports:
+      - "8080:80"            # the ONLY published port: everything else is reachable only inside Docker
+    environment:
+      API_UPSTREAMS: >-
+        server api1:5000 resolve max_fails=3 fail_timeout=10s;
+    depends_on:
+      api1: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    command: ["--replSet", "rs0"]       # one-member replica set: needed for transactions (D60)
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: >-
+        mongosh --quiet --eval "try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: '127.0.0.1:27017' }] }) }
+        quit(db.hello().isWritablePrimary ? 0 : 1)"
+      interval: 30s
+      start_period: 60s
+      start_interval: 2s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # D64: AOF, fsync once per second. A crash loses at most ~1 s of holds; seat counters can always be
+    # rebuilt from MongoDB anyway. noeviction (the default) so Redis never silently drops a counter.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", ""]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  mongo-data:
+  redis-data:

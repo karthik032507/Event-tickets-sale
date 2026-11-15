@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { hostname } from "node:os";
 import { z } from "zod";
 
 const port = z.coerce.number().int().min(1).max(65535);
@@ -32,6 +33,8 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   MAIL_FROM: z.string().default("Flash Sale Tickets <no-reply@flashsale.dev>"),
+  // Which API instance this is (api1/api2/api3 behind Nginx). Shown in logs and the X-Served-By header.
+  INSTANCE_ID: z.string().default(hostname()),
 });
 
 const result = envSchema.safeParse(process.env);

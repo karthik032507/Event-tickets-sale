@@ -1,0 +1,7 @@
+# Never send secrets or local installs into the image build
+.env
+.env.*
+!.env.example
+node_modules
+npm-debug.log
+*.log

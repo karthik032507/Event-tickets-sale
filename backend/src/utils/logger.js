@@ -7,6 +7,8 @@ const isDev = env.NODE_ENV === "development";
 // Production: info level, raw JSON (one object per line) for log tools.
 export const logger = pino({
   level: isDev ? "debug" : "info",
+  // Every line says which instance wrote it: with 3 APIs behind Nginx, logs interleave.
+  base: { instance: env.INSTANCE_ID },
   // Credentials never reach the logs (D41).
   redact: {
     paths: [

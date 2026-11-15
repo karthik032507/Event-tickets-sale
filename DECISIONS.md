@@ -275,6 +275,18 @@ Implementation details: the API's queue connection uses `enableOfflineQueue: fal
 
 Implementation details: routes in `src/main.jsx`, guards in `components/Layout.jsx` (`RequireAuth` with roles; the server still enforces everything), all requests through `src/api/client.js`. `crypto.randomUUID` exists only on https/localhost, so the client has a v4 fallback for LAN access. The organizer edit form PATCHes only changed fields (resending `totalSeats` during a live sale would be refused). `datetime-local` inputs are converted between local time and UTC ISO. The walkthrough fast-forwards one hold's expiry in Redis instead of shortening every hold. Also: demo events got real descriptions; the build is ~100 KB of gzipped JS.
 
+## D91–D96. Phase 9: Dockerize (decided by Claude, user delegated)
+| # | Decision | Chosen | Alternatives | Why |
+|---|---|---|---|---|
+| D91 | Images | **Multi-stage on `node:24-alpine`.** Backend: deps stage (`npm ci --omit=dev`) + runtime with only `node_modules` + `src`, runs as user `node`, `CMD ["node", ...]`; one image for API and worker. Frontend: Node build stage -> `nginx:1.29-alpine` with only `dist/` | single stage, `npm start` | Web image 93 MB vs 411 MB for the build stage (77% smaller); no compilers or source in production; `node` as PID's child gets SIGTERM (npm would swallow it) |
+| D92 | Compose | **One `docker-compose.yml` for the whole stack**, separate from the dev file; only Nginx published (`8080`) | publish every port | Mongo/Redis have no passwords and are reachable only inside Docker's network |
+| D93 | Lifecycle | **`restart: unless-stopped`, healthchecks on every service, `depends_on: service_healthy`, `init: true`, `stop_grace_period: 15s`** | none | Start order is real (API waits for a primary Mongo), crashes restart, `docker stop` triggers the graceful shutdown |
+| D94 | Data | **Mongo one-member replica set + volume; Redis AOF `everysec` + volume, snapshots off** (D64) | RDB | A Redis crash loses at most ~1 s of holds |
+| D95 | Secrets | **Root `.env` (git-ignored), `${VAR:?}` so Compose refuses to start without the JWT secrets**; `.env.example` committed | secrets in the compose file | Never in git; fails loudly instead of running with empty secrets |
+| D96 | Observability | **`INSTANCE_ID` per container: `instance` field on every log line + `X-Served-By` response header** | none | With several APIs behind Nginx, you can see who answered |
+
+Verified: 12 of 12 browser flows through Nginx on :8080; a value written to Redis survives `docker compose restart redis` (AOF); `kill -9` of Node inside api1 -> container restarted and healthy again; `docker compose stop api1` logs the full graceful shutdown. Seeding inside Docker: `docker compose run --rm api1 node src/scripts/seedAdmin.js` (and `seedEvents.js`).
+
 ## D3. Testing approach
 - **Phase:** 0 (Planning)
 - **Chosen:** No test framework (no Jest/Mocha). User is new to testing and delegated the choice. Correctness is proven by a plain Node script (oversell check) plus k6 load tests, both inside `/benchmarks`.

@@ -1,0 +1,57 @@
+# Reverse proxy + load balancer + static file server. ${API_UPSTREAMS} is filled in from the environment
+# (docker-compose.yml), e.g. "server api1:5000 resolve; server api2:5000 resolve;".
+
+# Docker's internal DNS. With "resolve" below, Nginx looks the API names up again every 10 s,
+# so an API container that restarts with a new IP address is found again.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+upstream api {
+    zone api 64k;   # shared memory, required by "resolve"
+    # Default algorithm: round robin, one request to each server in turn.
+    ${API_UPSTREAMS}
+    keepalive 64;   # reuse connections to the APIs instead of opening one per request
+}
+
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    location /api/ {
+        proxy_pass http://api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";             # needed for upstream keepalive
+        proxy_set_header Host $host;
+        # Appends the client's IP. The API (trust proxy = 1) reads the LAST entry, the one Nginx added,
+        # so an X-Forwarded-For header forged by the client can't change its rate-limit identity.
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # If an instance is down (refused / timed out before answering), try the next one.
+        # Nginx never re-sends a POST that may already have reached an API (no "non_idempotent"),
+        # so a hold or a payment is never executed twice by the load balancer.
+        proxy_next_upstream error timeout;
+        proxy_connect_timeout 2s;
+    }
+
+    location = /health {
+        proxy_pass http://api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+    }
+
+    # Vite puts a content hash in every asset name (index-7-sZQmoM.css), so they can be cached forever.
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # Single-page app: any other path (/events/123, /checkout/abc) gets index.html and React Router
+    # takes over. index.html itself is never cached, so a new deploy is picked up at once.
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache";
+    }
+}

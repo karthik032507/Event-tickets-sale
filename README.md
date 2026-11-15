@@ -26,7 +26,17 @@ A full-stack ticket booking platform built for **flash sales**: many users try t
 _TODO (Phase 11): final ASCII diagram and request flow._
 
 ## Getting started
-_TODO (Phase 9): one-command startup with Docker Compose. Until then, development setup:_
+
+### Run everything in Docker (one command)
+```bash
+cp .env.example .env                 # fill in the two JWT secrets and an admin password
+docker compose up -d --build         # MongoDB, Redis, API, email worker, Nginx + frontend
+docker compose run --rm api1 node src/scripts/seedAdmin.js
+docker compose run --rm api1 node src/scripts/seedEvents.js
+# open http://localhost:8080
+```
+
+### Development setup (hot reload)
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d   # Redis + MongoDB (bound to 127.0.0.1; Mongo starts as a one-member replica set)
@@ -37,6 +47,7 @@ npm run seed:admin                               # first admin account
 npm run seed:events                              # demo events, dates relative to today
 npm run dev                                      # API on http://localhost:5000
 npm run worker:dev                               # second terminal: email worker (preview links in its log)
+cd ../frontend && npm install && npm run dev     # third terminal: http://localhost:5173
 npm run test:oversell                            # second terminal: 500 users race for 100 seats, expect 0 oversold
 ```
 

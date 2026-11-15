@@ -87,13 +87,17 @@
   decline demo), my bookings (email sent badge), organizer dashboard/form/bookings. Build passes; browser walkthrough
   (frontend/scripts/walkthrough.mjs, real Edge): 12 of 12 flows pass, screenshots in docs/screenshots/. **Phase 8 complete.**
 
+- Phase 9: D91–D96. backend/Dockerfile + frontend/Dockerfile (multi-stage; web image 93 MB vs 411 MB build stage),
+  docker-compose.yml (mongo replica set, redis AOF, api1, worker, web = Nginx + SPA, only :8080 published, healthchecks,
+  restart policies, init, secrets from root .env), X-Served-By + instance log field. Verified: 12/12 browser flows via
+  Nginx, AOF survives a Redis restart, kill -9 -> auto-restart, docker stop -> graceful shutdown. **Phase 9 complete.**
+
 ## Current step
-- Phase 9: Dockerize (production Compose)
+- Phase 10: Nginx load balancing over 3 API instances
 
 ## Next
-- Phase 9: multi-stage images, one Compose file for the whole stack, `restart: unless-stopped` (Mongo didn't come back
-  after a Docker restart), Redis AOF everysec (D64), healthchecks + depends_on
-- Phase 10: Nginx serves the SPA and load-balances /api over 3 API instances, TRUST_PROXY=true
+- Phase 10: api2/api3, round robin, failover test (stop one instance under load), oversell test across instances
+- Phase 11: final benchmarks inside Docker (1 vs 3 instances), README architecture + API table
 - Phase 9: Redis AOF everysec (D64), replica-set init in the production Compose file
 
 ## Phases
@@ -106,7 +110,7 @@
 - [x] Phase 6 Rate limiting
 - [x] Phase 7 Queue and worker
 - [x] Phase 8 Frontend
-- [ ] Phase 9 Dockerize
+- [x] Phase 9 Dockerize
 - [ ] Phase 10 Nginx and scaling
 - [ ] Phase 11 Final benchmarks and polish
 - [ ] Phase 12 Resume and interview pack
