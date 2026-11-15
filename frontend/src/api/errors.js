@@ -6,18 +6,18 @@ const MESSAGES = {
   EMAIL_TAKEN: "An account with this email already exists. Try logging in.",
   UNAUTHENTICATED: "Please log in first.",
   FORBIDDEN: "You don't have permission to do that.",
-  // holds
-  SOLD_OUT: "Sold out right now. Seats from unpaid holds come back within 5 minutes, so check again soon.",
-  NOT_ENOUGH_SEATS: (e) => `Only ${e.details?.seatsLeft} seat(s) left. Pick fewer seats.`,
-  HOLD_EXISTS: "You already have seats on hold for this event.",
-  SALE_NOT_STARTED: "The sale hasn't started yet.",
+  // reservations (the API calls them holds)
+  SOLD_OUT: "Sold out right now. Unpaid reservations are released after 5 minutes, so check back soon.",
+  NOT_ENOUGH_SEATS: (e) => `Only ${e.details?.seatsLeft} ticket(s) left. Choose fewer tickets.`,
+  HOLD_EXISTS: "You already have tickets reserved for this event.",
+  SALE_NOT_STARTED: "Bookings haven't opened yet.",
   EVENT_ENDED: "This event has already taken place.",
-  HOLD_NOT_FOUND: "This hold no longer exists: it expired, was cancelled or was already paid.",
-  HOLD_EXPIRED: "Your 5 minutes ran out and the seats were released. You can try to hold them again.",
+  HOLD_NOT_FOUND: "This reservation is no longer active: it expired, was cancelled or was already paid.",
+  HOLD_EXPIRED: "Time's up: your reservation expired and the tickets were released. You weren't charged.",
   // payment
-  PAYMENT_FAILED: "Your payment was declined. Your seats are still held, you can try again.",
+  PAYMENT_FAILED: "Your card was declined. Your tickets are still reserved, so try again or use another method.",
   PAYMENT_IN_PROGRESS: "Your payment is still being processed...",
-  HOLD_ALREADY_PAID: "This hold is already paid. Check My bookings.",
+  HOLD_ALREADY_PAID: "This booking is already paid. Find it in My tickets.",
   SEATS_UNAVAILABLE: "Sorry, these seats are no longer available. Your payment was refunded.",
   IDEMPOTENCY_KEY_REUSED: "Something went wrong with this payment attempt. Please reload the page.",
   // infrastructure
@@ -33,6 +33,8 @@ const MESSAGES = {
 
 export function errorMessage(err) {
   if (!err) return "";
+  if (err.code === "FORM") return err.message; // client-side form check
+  if (err.status === undefined && err.code === "UNKNOWN") return "Can't reach the server. Check your connection.";
   if (err.code === "VALIDATION_ERROR" && err.details?.length) {
     return err.details.map((d) => (d.field ? `${d.field}: ${d.message}` : d.message)).join(" · ");
   }

@@ -1,8 +1,12 @@
 import mongoose from "mongoose";
 
+// Browse filters on the home page. Also decides the colours of the generated poster art.
+export const CATEGORIES = ["music", "comedy", "sports", "festival", "theatre", "other"];
+
 const eventSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true, maxlength: 150 },
+    category: { type: String, enum: CATEGORIES, default: "other" },
     description: { type: String, trim: true, maxlength: 2000, default: "" },
     venue: { type: String, required: true, trim: true, maxlength: 200 },
     eventDate: { type: Date, required: true },

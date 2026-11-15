@@ -3,9 +3,9 @@
 // screenshot to docs/screenshots/. Not part of the app; run it against a running stack:
 //
 //   cd frontend && node scripts/walkthrough.mjs
-//   BASE_URL   site to test (default http://localhost:5173, the Vite dev server)
+//   BASE_URL         site to test (default http://localhost:5173, the Vite dev server)
 //   REDIS_CONTAINER  Docker container of that stack's Redis (default flashsale-redis); used once, to make
-//                    one hold expire in seconds instead of 5 minutes
+//                    one reservation expire in seconds instead of 5 minutes
 // The admin login is read from backend/.env (or ADMIN_EMAIL / ADMIN_PASSWORD) and never printed.
 import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -20,9 +20,7 @@ mkdirSync(SHOTS, { recursive: true });
 const envFile = new URL("../../backend/.env", import.meta.url);
 const fileEnv = existsSync(envFile)
   ? Object.fromEntries(
-      readFileSync(envFile, "utf8")
-        .split(/\r?\n/)
-        .filter((l) => /^[A-Z_]+=/.test(l))
+      readFileSync(envFile, "utf8").split(/\r?\n/).filter((l) => /^[A-Z_]+=/.test(l))
         .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1).trim()]),
     )
   : {};
@@ -41,7 +39,7 @@ async function check(name, fn) {
   }
   console.log(results.at(-1));
 }
-const shot = (page, file) => page.screenshot({ path: fileURLToPath(new URL(file, SHOTS)), fullPage: true });
+const shot = (page, file, fullPage = true) => page.screenshot({ path: fileURLToPath(new URL(file, SHOTS)), fullPage });
 
 async function apiCall(path, { method = "GET", body, token } = {}) {
   const res = await fetch(`${BASE}/api/v1${path}`, {
@@ -51,126 +49,183 @@ async function apiCall(path, { method = "GET", body, token } = {}) {
   });
   return res.status === 204 ? null : res.json();
 }
+async function fillCard(page, number) {
+  await page.getByLabel("Card number").fill(number);
+}
+async function logout(page) {
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("button", { name: "Log out" }).click();
+  await page.getByRole("link", { name: "Log in" }).waitFor();
+}
+async function login(page, email, password) {
+  await page.goto(`${BASE}/login`);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await page.getByRole("button", { name: "Account menu" }).waitFor();
+}
 
 const browser = await chromium.launch({ channel: "msedge", headless: true });
-const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
 const run = Date.now().toString(36);
 const userEmail = `priya-${run}@walkthrough.test`;
 const { accessToken: admin } = await apiCall("/auth/login", { method: "POST", body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } });
-const [first, second] = (await apiCall("/events?limit=2")).events;
+const upcoming = (await apiCall("/events?limit=50")).events;
+const open = upcoming.filter((e) => new Date(e.saleStartsAt) <= Date.now() && e.seatsLeft > 4);
+const [first, second] = open;
+const comingSoon = upcoming.find((e) => new Date(e.saleStartsAt) > Date.now());
 let soldOut;
 
-await check("events list shows upcoming events with live seat badges", async () => {
+await check("home: trending hero, category chips, event grid", async () => {
   await page.goto(BASE);
-  await page.getByRole("heading", { name: "Events" }).waitFor();
-  await page.getByText(first.title).waitFor();
-  await page.getByText(/seats left/).first().waitFor();
-  await shot(page, "01-events.png");
+  await page.getByText("Trending now").waitFor();
+  await page.getByRole("heading", { name: "Discover events" }).waitFor();
+  await page.getByText(first.title).first().waitFor();
+  await page.waitForTimeout(600); // let the entrance animation finish
+  await shot(page, "01-home.png");
+});
+
+await check("search and category filter", async () => {
+  await page.getByLabel("Search events").fill(second.title);
+  await page.getByText(/^1 event$/).waitFor();
+  await page.getByLabel("Search events").fill("");
+  await page.getByRole("button", { name: /Comedy/ }).click();
+  await page.waitForFunction(() => !document.body.innerText.includes("Trending now"));
+  await page.getByText(/events?$/).first().waitFor();
+  await page.waitForTimeout(600);
+  await shot(page, "02-filter.png", false);
+  await page.getByRole("button", { name: "All", exact: true }).click();
 });
 
 await check("sign up logs you in", async () => {
   await page.getByRole("link", { name: "Sign up" }).click();
-  await page.getByLabel("Name").fill("Priya Sharma");
+  await page.getByLabel("Full name").fill("Priya Sharma");
   await page.getByLabel("Email").fill(userEmail);
   await page.getByLabel("Password").fill("Walkthrough#2026");
-  await page.getByRole("button", { name: "Sign up" }).click();
-  await page.getByRole("link", { name: "My bookings" }).waitFor();
+  await shot(page, "03-signup.png", false);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Account menu" }).waitFor();
 });
 
-await check("session survives a page reload (refresh cookie, token only in memory)", async () => {
+await check("session survives a reload (refresh cookie, token only in memory)", async () => {
   await page.reload();
-  await page.getByRole("link", { name: "My bookings" }).waitFor();
+  await page.getByRole("button", { name: "Account menu" }).waitFor();
 });
 
-await check("event page: price, live seats, choose 2 seats", async () => {
-  await page.getByText(first.title).click();
-  await page.getByRole("heading", { name: first.title }).waitFor();
-  await page.getByLabel("Seats").selectOption("2");
-  await shot(page, "02-event.png");
+await check("event page: stepper to 2 tickets, 'Book now' shows the total", async () => {
+  await page.goto(`${BASE}/events/${first._id}`);
+  await page.getByRole("heading", { name: first.title, level: 1 }).waitFor();
+  await page.getByRole("button", { name: "More tickets" }).first().click();
+  await page.getByRole("button", { name: new RegExp(`Book now · ₹${(2 * first.price).toLocaleString("en-IN")}`) }).first().waitFor();
+  await shot(page, "04-event.png");
 });
 
-await check("hold -> checkout with a 5-minute, server-anchored countdown", async () => {
-  await page.getByRole("button", { name: /Hold 2 seat/ }).click();
-  await page.getByRole("heading", { name: "Checkout" }).waitFor();
+await check("book now -> payment page with a 5-minute timer and steps", async () => {
+  await page.getByRole("button", { name: /Book now/ }).first().click();
+  await page.getByRole("heading", { name: "Payment" }).waitFor();
+  await page.getByText("2 tickets reserved for you").waitFor();
   await page.getByText(/^4:5\d$/).waitFor();
-  await page.getByText(first.title).first().waitFor();
-  await shot(page, "03-checkout.png");
+  await shot(page, "05-checkout.png");
 });
 
-await check("declined card: friendly error, seats still held", async () => {
-  await page.getByLabel("Demo: simulate a declined card").check();
-  await page.getByRole("button", { name: /^Pay/ }).click();
-  await page.getByText("Your payment was declined").waitFor();
-  await page.getByText("Your seats are held for").waitFor();
-  await shot(page, "04-declined.png");
+await check("test card 4000 0000 0000 0002 is declined; tickets stay reserved", async () => {
+  await fillCard(page, "4000 0000 0000 0002");
+  await page.getByRole("button", { name: /Pay ₹/ }).click();
+  await page.getByText("Your card was declined").waitFor();
+  await page.getByText("2 tickets reserved for you").waitFor();
+  await shot(page, "06-declined.png");
 });
 
-await check("pay -> booking confirmed", async () => {
-  await page.getByLabel("Demo: simulate a declined card").uncheck();
-  await page.getByRole("button", { name: /^Pay/ }).click();
+await check("test card 4242 pays -> e-ticket with a QR code", async () => {
+  await fillCard(page, "4242 4242 4242 4242");
+  await page.getByRole("button", { name: /Pay ₹/ }).click();
   await page.getByText("You're going!").waitFor();
-  await shot(page, "05-booked.png");
+  await page.getByRole("img", { name: /QR code for booking/ }).waitFor();
+  await page.waitForTimeout(500);
+  await shot(page, "07-ticket.png");
 });
 
-await check("my bookings lists it; the worker marks the email sent", async () => {
-  await page.getByRole("button", { name: "View my bookings" }).click();
-  await page.getByRole("heading", { name: "My bookings" }).waitFor();
-  await page.getByText("2 ticket(s)").waitFor();
-  for (let i = 0; i < 20 && !(await page.getByText("Email sent").count()); i++) {
-    await page.waitForTimeout(1000);
-    await page.reload();
-  }
-  await page.getByText("Email sent").waitFor({ timeout: 2000 });
-  await shot(page, "06-my-bookings.png");
+await check("my tickets: the ticket, and the worker marks the email sent", async () => {
+  await page.getByRole("button", { name: "View my tickets" }).click();
+  await page.getByRole("heading", { name: "My tickets" }).waitFor();
+  await page.getByText(first.title).first().waitFor();
+  await page.getByText("Emailed").waitFor({ timeout: 20_000 }); // the page refetches until the email is out
+  await shot(page, "08-my-tickets.png");
 });
 
-await check("sold-out event: no booking button", async () => {
-  // A 1-seat event whose only seat the admin holds right now.
+await check("sold out: no booking possible", async () => {
   soldOut = (await apiCall("/events", {
     method: "POST",
     token: admin,
-    body: { title: "Rooftop Jazz Night", venue: "Skyline Terrace, Pune", eventDate: new Date(Date.now() + 6 * 864e5).toISOString(), totalSeats: 1, price: 1200 },
+    body: { title: "Rooftop Jazz Night", category: "music", venue: "Skyline Terrace, Pune", eventDate: new Date(Date.now() + 6 * 864e5).toISOString(), totalSeats: 1, price: 1200 },
   })).event;
   const held = await apiCall("/holds", { method: "POST", token: admin, body: { eventId: soldOut._id, quantity: 1 } });
   if (!held?.hold) throw new Error(`setup hold failed: ${JSON.stringify(held)}`);
   soldOut.holdId = held.hold.id;
   await page.goto(`${BASE}/events/${soldOut._id}`);
-  await page.getByText("Sold out right now").first().waitFor();
-  await shot(page, "07-sold-out.png");
+  await page.getByRole("button", { name: "Sold out" }).first().waitFor();
+  await shot(page, "09-sold-out.png", false);
 });
 
-await check("hold expires in front of you, the seat comes back", async () => {
+await check("coming soon: live countdown to when bookings open", async () => {
+  if (!comingSoon) throw new Error("no pre-sale event in the data (run seed:events)");
+  await page.goto(`${BASE}/events/${comingSoon._id}`);
+  await page.getByRole("button", { name: /Sale opens in/ }).first().waitFor();
+  await shot(page, "10-coming-soon.png", false);
+});
+
+await check("booking again while a reservation is open -> 'continue to payment'", async () => {
   await page.goto(`${BASE}/events/${second._id}`);
-  await page.getByRole("button", { name: /Hold 1 seat/ }).click();
-  await page.getByText("Your seats are held for").waitFor();
-  // Fast-forward: this one hold now ends in 4 s (the sweeper releases it as usual).
+  await page.getByRole("button", { name: /Book now/ }).first().click();
+  await page.getByRole("heading", { name: "Payment" }).waitFor();
+  await page.goto(`${BASE}/events/${second._id}`);
+  await page.getByRole("button", { name: /Book now/ }).first().click();
+  await page.getByText("You already have tickets reserved").waitFor();
+  await shot(page, "11-already-reserved.png", false);
+  await page.getByRole("button", { name: /Continue to payment/ }).first().click();
+  await page.getByRole("heading", { name: "Payment" }).waitFor();
+});
+
+await check("reservation runs out -> time's up, tickets released", async () => {
+  // Fast-forward: this one reservation now ends in 4 s (the sweeper releases it as usual).
   const holdId = page.url().split("/").pop();
-  execFileSync("docker", ["exec", REDIS, "redis-cli", "HSET", `hold:${holdId}`, "expiresAt", String(Date.now() + 4000)]);
-  execFileSync("docker", ["exec", REDIS, "redis-cli", "ZADD", "holds:expiring", "XX", String(Date.now() + 4000), holdId]);
+  const at = String(Date.now() + 4000);
+  execFileSync("docker", ["exec", REDIS, "redis-cli", "HSET", `hold:${holdId}`, "expiresAt", at]);
+  execFileSync("docker", ["exec", REDIS, "redis-cli", "ZADD", "holds:expiring", "XX", at, holdId]);
   await page.reload();
-  await page.getByText("Time's up").waitFor({ timeout: 15_000 });
-  await page.getByRole("button", { name: "Try again" }).waitFor();
-  await shot(page, "08-expired.png");
+  await page.getByRole("heading", { name: "Time's up" }).waitFor({ timeout: 15_000 });
+  await shot(page, "12-expired.png", false);
 });
 
-await check("organizer dashboard: sold vs live seats, bookings per event", async () => {
-  await page.getByRole("button", { name: "Log out" }).click();
-  await page.getByRole("link", { name: "Log in" }).click();
-  await page.getByLabel("Email").fill(ADMIN_EMAIL);
-  await page.getByLabel("Password").fill(ADMIN_PASSWORD);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await page.getByRole("link", { name: "Organizer" }).click();
-  await page.getByRole("heading", { name: "My events" }).waitFor();
-  await page.getByRole("row", { name: first.title }).waitFor();
-  await shot(page, "09-organizer.png");
-  await page.getByRole("row", { name: first.title }).getByRole("link", { name: "Bookings" }).click();
+await check("mobile: sticky booking bar", async () => {
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  await phone.goto(`${BASE}/events/${first._id}`);
+  await phone.getByRole("heading", { name: first.title, level: 1 }).waitFor();
+  await phone.waitForTimeout(400);
+  await phone.screenshot({ path: fileURLToPath(new URL("13-mobile.png", SHOTS)) });
+  await phone.close();
+});
+
+await check("organizer: revenue, live sales, attendees, event form preview", async () => {
+  await logout(page);
+  await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+  await page.goto(`${BASE}/organizer`);
+  await page.getByRole("heading", { name: "Organizer dashboard" }).waitFor();
+  await page.getByText("Revenue").waitFor();
+  await page.getByText(first.title).first().waitFor();
+  await shot(page, "14-organizer.png");
+  await page.goto(`${BASE}/organizer/events/${first._id}/bookings`);
   await page.getByText(userEmail).waitFor();
-  await shot(page, "10-event-bookings.png");
+  await shot(page, "15-attendees.png", false);
+  await page.goto(`${BASE}/organizer/new`);
+  await page.getByLabel("Title").fill("Sunset Sessions Vol. 3");
+  await page.getByRole("button", { name: /Festivals/ }).click();
+  await shot(page, "16-create-event.png", false);
 });
 
-await check("too many logins -> 429 with a live 'try again in N s' countdown", async () => {
-  await page.getByRole("button", { name: "Log out" }).click();
-  await page.getByRole("link", { name: "Log in" }).click();
+await check("too many logins -> 429 with a live 'try again in N s'", async () => {
+  await logout(page);
+  await page.goto(`${BASE}/login`);
   for (let i = 0; i < 6; i++) {
     await page.getByLabel("Email").fill(`nobody-${run}@walkthrough.test`);
     await page.getByLabel("Password").fill("wrong-password");
@@ -179,10 +234,10 @@ await check("too many logins -> 429 with a live 'try again in N s' countdown", a
     if (await page.getByText("Too many attempts").count()) break;
   }
   await page.getByText(/Too many attempts\. Try again in \d+ seconds/).waitFor();
-  await shot(page, "11-rate-limited.png");
+  await shot(page, "17-rate-limited.png", false);
 });
 
-// Tidy up the demo event: release the admin's hold, then delete it (no bookings, so it's allowed).
+// Tidy up the demo event: release the admin's reservation, then delete it (no bookings, so it's allowed).
 if (soldOut) {
   await apiCall(`/holds/${soldOut.holdId}`, { method: "DELETE", token: admin });
   await apiCall(`/events/${soldOut._id}`, { method: "DELETE", token: admin });

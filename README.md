@@ -2,7 +2,7 @@
 
 A full-stack ticket booking platform built for **flash sales**: thousands of people try to buy a few hundred seats at the same moment. It stays fast, **never oversells**, never double-charges, and protects itself from abuse. Every number below was measured; how is in [BENCHMARKS.md](BENCHMARKS.md), and every design choice with its alternatives is in [DECISIONS.md](DECISIONS.md).
 
-![Events page](docs/screenshots/01-events.png)
+![Home page](docs/screenshots/01-home.png)
 
 ## Results (measured)
 
@@ -16,17 +16,21 @@ A full-stack ticket booking platform built for **flash sales**: thousands of peo
 | Flash-sale speed | 500 concurrent hold requests answered in **~0.75 s** by 3 instances, using **~10 MongoDB queries** in total |
 
 ## Features
-- Browse events with **live "seats left"** (updates every 5 s)
-- **Hold up to 4 seats for 5 minutes** with a server-anchored countdown; unpaid holds release automatically
-- **Mock payment** with a "declined card" demo; retries and double-clicks never create a second booking
-- **Confirmation email** sent in the background by a separate worker (retries with backoff)
-- Login with **JWT access token + rotating refresh token** (httpOnly cookie); roles: user, organizer, admin
-- **Organizer dashboard**: create/edit events, sold vs live seats, bookings per event
-- **Rate limits** per user and per IP with `Retry-After`
+- **Discover**: trending hero, search, category filters (music, comedy, sports, festivals, theatre), live availability ("Selling fast", "Only 12 left", "Coming soon" with a countdown)
+- **Book now** with a ticket stepper (max 4); tickets are reserved for 5 minutes while you pay, with a server-anchored timer
+- **Checkout** with card / UPI (simulated, Stripe-style test cards: `4242…` pays, `4000 0000 0000 0002` is declined); retries and double taps never create a second booking
+- **E-ticket** with a QR code and "Add to calendar"; **My tickets** with upcoming / past; confirmation email sent by a background worker
+- **Organizer dashboard**: revenue, tickets sold, live reservations, attendees, event form with live poster preview
+- JWT access token + rotating refresh token (httpOnly cookie); roles: user, organizer, admin; per-user / per-IP rate limits
+- Every event gets generated poster art (category colours + a motif seeded by the event id), fully responsive with a sticky mobile booking bar
 
-| Checkout | Declined card | Organizer |
+| Event | Checkout | E-ticket |
 |---|---|---|
-| ![Checkout](docs/screenshots/03-checkout.png) | ![Declined](docs/screenshots/04-declined.png) | ![Organizer](docs/screenshots/09-organizer.png) |
+| ![Event](docs/screenshots/04-event.png) | ![Checkout](docs/screenshots/05-checkout.png) | ![Ticket](docs/screenshots/07-ticket.png) |
+
+| My tickets | Organizer | Mobile |
+|---|---|---|
+| ![My tickets](docs/screenshots/08-my-tickets.png) | ![Organizer](docs/screenshots/14-organizer.png) | ![Mobile](docs/screenshots/13-mobile.png) |
 
 ## Architecture
 
@@ -101,7 +105,7 @@ cd ../frontend && npm install && npm run dev     # third terminal: http://localh
 ### Proofs and benchmarks
 ```bash
 cd backend && npm run test:oversell              # 500 users race for 100 seats (needs the API running)
-cd frontend && node scripts/walkthrough.mjs      # 12 user flows in a real browser, saves docs/screenshots
+cd frontend && node scripts/walkthrough.mjs      # 16 user flows in a real browser, saves docs/screenshots
 pwsh benchmarks/run-cache-bench.ps1              # cache off/on, rate-limiter cost (inside Docker)
 pwsh benchmarks/run-scale-bench.ps1              # 1 vs 3 instances, failover (production stack)
 ```
@@ -117,7 +121,7 @@ All under `/api/v1`. Errors always look like `{ "error": { "code": "SOLD_OUT", "
 | POST | `/auth/logout` | refresh cookie | Revoke this session |
 | GET | `/auth/me` | logged in | Current user |
 | PATCH | `/users/:id/role` | admin | Promote / demote |
-| GET | `/events?when=upcoming\|past\|all&page&limit` | public (120 / min per IP) | Cached list + live `seatsLeft` |
+| GET | `/events?when=upcoming\|past\|all&category&q&page&limit` | public (120 / min per IP) | Cached list + live `seatsLeft`; `q` searches title and venue (not cached) |
 | GET | `/events/:id` | public | Cached detail + live `seatsLeft` |
 | GET | `/events/mine` | organizer, admin | Own events (not cached) |
 | POST / PATCH / DELETE | `/events`, `/events/:id` | owner or admin | Seats only grow during a live sale; delete only without bookings or holds |

@@ -1,13 +1,76 @@
 @import "tailwindcss";
 
 @theme {
-  --color-brand-50: oklch(0.97 0.02 285);
-  --color-brand-100: oklch(0.93 0.04 285);
-  --color-brand-500: oklch(0.58 0.2 285);
-  --color-brand-600: oklch(0.51 0.21 285);
-  --color-brand-700: oklch(0.45 0.19 285);
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+
+  --color-ink-950: #08080d;
+  --color-ink-900: #0e0e16;
+  --color-ink-850: #13131d;
+  --color-ink-800: #1a1a26;
+  --color-ink-700: #262635;
+  --color-ink-600: #3a3a4d;
+
+  --color-hot-400: #ff6b9d;
+  --color-hot-500: #ff3d81;
+  --color-hot-600: #e91e63;
+  --color-flame-400: #ffb15c;
+  --color-flame-500: #ff9a3d;
+  --color-lime-glow: #c6ff4d;
+
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-rise: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-pulse-ring: pulse-ring 2s ease-out infinite;
 }
 
-body {
-  @apply bg-slate-50 text-slate-800 antialiased;
+@keyframes shimmer {
+  from { background-position: -400px 0; }
+  to { background-position: 400px 0; }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(198 255 77 / 0.5); }
+  100% { box-shadow: 0 0 0 10px rgb(198 255 77 / 0); }
+}
+
+@layer base {
+  html { color-scheme: dark; }
+  body {
+    @apply bg-ink-950 font-sans text-zinc-200 antialiased;
+    background-image:
+      radial-gradient(900px 500px at 85% -10%, rgb(255 61 129 / 0.10), transparent 60%),
+      radial-gradient(700px 400px at -10% 10%, rgb(124 92 255 / 0.10), transparent 60%);
+    background-attachment: fixed;
+  }
+  h1, h2, h3 { @apply font-display tracking-tight text-white; }
+  ::selection { background: rgb(255 61 129 / 0.35); }
+  input, select, textarea { color-scheme: dark; }
+}
+
+@utility text-gradient {
+  background-image: linear-gradient(90deg, #ff3d81, #ff9a3d);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility bg-brand {
+  background-image: linear-gradient(110deg, #ff3d81 0%, #ff6a5c 55%, #ff9a3d 100%);
+}
+
+@utility skeleton {
+  background: linear-gradient(90deg, rgb(255 255 255 / 0.04) 0px, rgb(255 255 255 / 0.09) 200px, rgb(255 255 255 / 0.04) 400px);
+  background-size: 800px 100%;
+  animation: var(--animate-shimmer);
+}
+
+/* Ticket stub: punched half-circles on both sides of the tear line. */
+@utility ticket-notch {
+  -webkit-mask: radial-gradient(circle 14px at 0 50%, transparent 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 14px at 100% 50%, transparent 98%, #000) right / 51% 100% no-repeat;
+  mask: radial-gradient(circle 14px at 0 50%, transparent 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 14px at 100% 50%, transparent 98%, #000) right / 51% 100% no-repeat;
 }

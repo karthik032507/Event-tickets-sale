@@ -10,7 +10,10 @@ const ORGANIZER = { path: "createdBy", select: "name" };
 
 // Cache keys (D10, D12). The list key includes every query param, so each page is cached separately.
 const CACHE_TTL_SECONDS = 60;
-const listKey = ({ when, page, limit }) => `cache:events:list:${when}:${page}:${limit}`;
+const listKey = ({ when, page, limit, category = "all" }) => `cache:events:list:${when}:${category}:${page}:${limit}`;
+
+// User text goes into a regex: escape it, or "a.*" or "(((((" would become a pattern (slow, or an error).
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const detailKey = (id) => `cache:events:${id}`;
 const LIST_PATTERN = "cache:events:list:*";
 
@@ -38,14 +41,22 @@ async function eventPage(filter, sort, pageOpts) {
 
 // Public list: cached. Returns { data, cache } so the controller can set the X-Cache header (D54).
 export async function listEvents(query) {
-  const { data, cache } = await cached(listKey(query), CACHE_TTL_SECONDS, () => {
+  const load = () => {
     const now = new Date();
-    const { when } = query;
+    const { when, category, q } = query;
     const filter = when === "upcoming" ? { eventDate: { $gte: now } } : when === "past" ? { eventDate: { $lt: now } } : {};
+    if (category) filter.category = category;
+    if (q) {
+      const pattern = new RegExp(escapeRegex(q), "i");
+      filter.$or = [{ title: pattern }, { venue: pattern }];
+    }
     // Upcoming: soonest first. Past: most recent first.
     const sort = when === "past" ? { eventDate: -1 } : { eventDate: 1 };
     return eventPage(filter, sort, query);
-  });
+  };
+  // Searches are NOT cached: every typed string would become its own key (endless, rarely reused keys).
+  // Category pages are a handful of fixed keys, so they are.
+  const { data, cache } = query.q ? { data: await load(), cache: "BYPASS" } : await cached(listKey(query), CACHE_TTL_SECONDS, load);
   return { data: { ...data, events: await withSeatsLeft(data.events) }, cache };
 }
 

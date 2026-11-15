@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CATEGORIES } from "../models/event.model.js";
 
 // z.coerce.date() turns the JSON string "2026-12-31T18:00:00Z" into a Date.
 const date = z.coerce.date({ error: "Must be a valid date" });
@@ -8,6 +9,7 @@ const price = z.number().int("Price must be whole rupees").min(0, "Price can't b
 
 const fields = {
   title: z.string().trim().min(1, "Title is required").max(150),
+  category: z.enum(CATEGORIES).optional(), // missing = "other"
   description: z.string().trim().max(2000).optional(),
   venue: z.string().trim().min(1, "Venue is required").max(200),
   eventDate: date,
@@ -38,6 +40,8 @@ export const listEventsQuery = z.object({
   when: z.enum(["upcoming", "past", "all"]).default("upcoming"),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50, "limit can be at most 50").default(20),
+  category: z.enum(CATEGORIES).optional(),
+  q: z.string().trim().min(1).max(60).optional(), // search in title / venue
 });
 
 export const pageQuery = listEventsQuery.pick({ page: true, limit: true });

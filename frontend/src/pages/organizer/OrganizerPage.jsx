@@ -1,17 +1,16 @@
-import { useState } from "react";
 import { Link } from "react-router";
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client.js";
-import { Button, Card, ErrorBox, Spinner } from "../../components/ui.jsx";
+import { Poster } from "../../components/Poster.jsx";
+import { AvailabilityBadge, Button, Card, EmptyState, ErrorBox, Skeleton } from "../../components/ui.jsx";
 import { dateTime, rupees } from "../../utils/format.js";
 
 export default function OrganizerPage() {
-  const [page, setPage] = useState(1);
   const queryClient = useQueryClient();
   const { data, isPending, error } = useQuery({
-    queryKey: ["my-events", page],
-    queryFn: () => api(`/events/mine?page=${page}&limit=20`),
-    placeholderData: keepPreviousData,
+    queryKey: ["my-events"],
+    queryFn: () => api("/events/mine?limit=50"),
+    refetchInterval: 10_000, // live-ish dashboard
   });
   const remove = useMutation({
     mutationFn: (id) => api(`/events/${id}`, { method: "DELETE" }),
@@ -21,67 +20,73 @@ export default function OrganizerPage() {
     },
   });
 
+  const events = data?.events ?? [];
+  const now = Date.now();
+  const sold = events.reduce((s, e) => s + e.soldSeats, 0);
+  const revenue = events.reduce((s, e) => s + e.soldSeats * e.price, 0);
+  const live = events.filter((e) => new Date(e.saleStartsAt) <= now && new Date(e.eventDate) > now).length;
+  const onHold = events.reduce((s, e) => s + Math.max(0, e.totalSeats - e.soldSeats - e.seatsLeft), 0);
+
   return (
-    <div>
-      <div className="mb-6 flex items-center justify-between gap-4">
+    <div className="mx-auto max-w-6xl px-4 py-10">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900">My events</h1>
-          <p className="mt-1 text-slate-500">Sold = paid bookings. Left = live count, also minus seats on hold right now.</p>
+          <h1 className="text-4xl font-bold">Organizer dashboard</h1>
+          <p className="mt-1 text-zinc-400">Sales update live. "Reserved" are tickets people are paying for right now.</p>
         </div>
-        <Link to="/organizer/new"><Button>+ New event</Button></Link>
+        <Link to="/organizer/new"><Button>+ Create event</Button></Link>
       </div>
-      <ErrorBox error={error ?? remove.error} />
-      {isPending ? (
-        <Spinner />
-      ) : data.events.length === 0 ? (
-        <Card className="text-center text-slate-500">No events yet. Create your first one.</Card>
-      ) : (
-        <Card className="overflow-x-auto p-0">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
-              <tr>
-                <th className="px-4 py-3">Event</th>
-                <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3 text-right">Price</th>
-                <th className="px-4 py-3 text-right">Sold</th>
-                <th className="px-4 py-3 text-right">Left</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {data.events.map((e) => (
-                <tr key={e._id}>
-                  <td className="px-4 py-3 font-medium text-slate-900">
-                    <Link to={`/events/${e._id}`} className="hover:text-brand-600">{e.title}</Link>
-                  </td>
-                  <td className="px-4 py-3 text-slate-500">{dateTime(e.eventDate)}</td>
-                  <td className="px-4 py-3 text-right">{rupees(e.price)}</td>
-                  <td className="px-4 py-3 text-right">{e.soldSeats} / {e.totalSeats}</td>
-                  <td className="px-4 py-3 text-right">{e.seatsLeft}</td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
-                    <Link to={`/organizer/events/${e._id}/bookings`} className="mr-3 text-brand-600 hover:underline">Bookings</Link>
-                    <Link to={`/organizer/events/${e._id}/edit`} className="mr-3 text-brand-600 hover:underline">Edit</Link>
-                    <button
-                      className="text-red-600 hover:underline disabled:opacity-50"
-                      disabled={remove.isPending}
-                      onClick={() => confirm(`Delete "${e.title}"? This can't be undone.`) && remove.mutate(e._id)}
-                    >
-                      Delete
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-      )}
-      {data?.totalPages > 1 && (
-        <div className="mt-6 flex items-center justify-center gap-3">
-          <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
-          <span className="text-sm text-slate-500">Page {page} of {data.totalPages}</span>
-          <Button variant="secondary" disabled={page >= data.totalPages} onClick={() => setPage(page + 1)}>Next</Button>
-        </div>
-      )}
+
+      <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Stat label="Revenue" value={rupees(revenue)} loading={isPending} accent />
+        <Stat label="Tickets sold" value={sold.toLocaleString("en-IN")} loading={isPending} />
+        <Stat label="Reserved right now" value={onHold} loading={isPending} />
+        <Stat label="Sales live" value={`${live} / ${events.length}`} loading={isPending} />
+      </div>
+
+      <ErrorBox error={error ?? remove.error} className="mt-6" />
+      <div className="mt-8 space-y-3">
+        {isPending ? (
+          Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-24" />)
+        ) : events.length === 0 ? (
+          <EmptyState icon="🎪" title="No events yet">Create your first event and start selling.</EmptyState>
+        ) : (
+          events.map((e) => {
+            const pct = Math.round((e.soldSeats / e.totalSeats) * 100);
+            return (
+              <Card key={e._id} className="flex flex-wrap items-center gap-4 p-4">
+                <Poster event={e} variant="plain" className="h-16 w-13 shrink-0 rounded-lg" />
+                <div className="min-w-[180px] flex-1">
+                  <Link to={`/events/${e._id}`} className="font-semibold text-white hover:text-hot-400">{e.title}</Link>
+                  <p className="text-sm text-zinc-400">{dateTime(e.eventDate)} · {rupees(e.price)}</p>
+                </div>
+                <div className="w-44">
+                  <div className="flex justify-between text-xs text-zinc-400"><span>{e.soldSeats} / {e.totalSeats} sold</span><span>{pct}%</span></div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-brand" style={{ width: `${pct}%` }} /></div>
+                </div>
+                <div className="w-28 text-right"><AvailabilityBadge event={e} /></div>
+                <div className="flex gap-1">
+                  <Link to={`/organizer/events/${e._id}/bookings`}><Button variant="ghost" size="sm">Attendees</Button></Link>
+                  <Link to={`/organizer/events/${e._id}/edit`}><Button variant="ghost" size="sm">Edit</Button></Link>
+                  <Button variant="ghost" size="sm" className="text-red-300" disabled={remove.isPending}
+                    onClick={() => confirm(`Delete "${e.title}"? This can't be undone.`) && remove.mutate(e._id)}>
+                    Delete
+                  </Button>
+                </div>
+              </Card>
+            );
+          })
+        )}
+      </div>
     </div>
+  );
+}
+
+function Stat({ label, value, loading, accent }) {
+  return (
+    <Card className={`p-5 ${accent ? "bg-gradient-to-br from-hot-500/20 to-flame-500/5" : ""}`}>
+      <p className="text-xs font-semibold tracking-wide text-zinc-400 uppercase">{label}</p>
+      {loading ? <Skeleton className="mt-2 h-8 w-24" /> : <p className="mt-1 font-display text-3xl font-bold text-white">{value}</p>}
+    </Card>
   );
 }

@@ -298,6 +298,20 @@ Verified: 12 of 12 browser flows through Nginx on :8080; a value written to Redi
 
 Verified: 30 requests -> 10 / 10 / 10 across api1/api2/api3; the oversell test through Nginx across 3 instances: 0 oversold, 0 double bookings in 3 of 3 runs, 0 bad-gateway responses after the keep-alive fix. Compose overrides (`MONGO_URI`, `READ_LIMIT_PER_MIN`, `API_UPSTREAMS`) let the Phase 11 benchmark run the same stack against a separate database and with 1 or 3 instances.
 
+## D105–D111. UI v2: professional redesign (user request after Phase 12, decided by Claude)
+User feedback: the UI didn't look like a real ticketing site, and "Hold 1 seat for 5 minutes" isn't how real sites word it.
+| # | Decision | Chosen | Why |
+|---|---|---|---|
+| D105 | Visual direction | **Original dark, cinematic design** (Space Grotesk + Inter, pink-to-orange brand gradient, poster-led cards); genre conventions of ticketing sites, no copied branding | Events are the product; posters carry the page |
+| D106 | Event images | **Generated SVG poster art**: category picks colours + motif (rings, stripes, sunburst, arches, confetti), the event id seeds the randomness | No image uploads/storage needed; every event looks distinct and stable |
+| D107 | Booking wording and flow | **"Book now · ₹5,000"** with a +/- stepper; the reservation (API: hold) starts on click and its 5-minute timer is shown on the payment step ("Complete payment in 4:58"); "Cancel reservation" instead of "Release seats" | How real ticketing sites work: the timer is a payment deadline, not a feature the user picks |
+| D108 | Payment step | **Card / UPI tabs with Stripe-style test cards** (`4242…` succeeds, `4000 0000 0000 0002` -> `simulateFailure`) instead of a "simulate decline" checkbox; processing overlay; 3-step progress | Looks and behaves like a real sandbox payment |
+| D109 | After payment | **E-ticket with a real QR code** (`qrcode`, encodes the booking id), "Add to calendar" (.ics), "My tickets" with upcoming / past | What users expect to keep |
+| D110 | Discovery | **Search (`q`, title + venue, regex-escaped, not cached) and categories** (new `category` field, enum, default `other`; category pages are cached under their own key); availability labels instead of raw counts ("Selling fast", "Only N left", "Coming soon" + countdown) | Browsing like a real catalogue; search strings would flood the cache with one-off keys |
+| D111 | States and polish | Skeleton loaders, "you already have tickets reserved -> continue to payment", sticky mobile booking bar, user menu, footer, 404, organizer stats (revenue, sold, reserved now, sales live) with sold bars, live poster preview in the event form | The cases real sites handle |
+
+Verified with the rewritten walkthrough (`frontend/scripts/walkthrough.mjs`, Edge, through Nginx): 16 of 16 flows, 17 screenshots in `docs/screenshots/`. Seed data: 11 demo events with categories at 7:30 pm IST, one pre-sale event to show the countdown.
+
 ## D3. Testing approach
 - **Phase:** 0 (Planning)
 - **Chosen:** No test framework (no Jest/Mocha). User is new to testing and delegated the choice. Correctness is proven by a plain Node script (oversell check) plus k6 load tests, both inside `/benchmarks`.
