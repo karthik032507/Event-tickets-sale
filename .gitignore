@@ -1,31 +1,37 @@
 # Dependencies
 node_modules/
 
-# Secrets: real env files are never committed (the .example file is)
+# Secrets: real env files are never committed (the .example files are)
 .env
 .env.*
 !.env.example
 
-# Logs
-*.log
-logs/
-
 # Build output
 dist/
 build/
+coverage/
+
+# Deploy tool state (Vercel CLI link, local Render/other CLIs)
+.vercel/
+.render/
+
+# Logs and temp files
+*.log
+logs/
+*.tmp
+*.local
 
 # OS / editor
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/
 
 # Python cache from the notes generator
 __pycache__/
 
-# Personal interview-revision notes: kept locally, not published with the code
+# Personal files, kept locally, not published:
+# interview-revision notes, the development progress log, and the Claude handoff context
 notes/
-
-# Editor settings
-.vscode/
-
-# Handoff context for Claude (kept local, not published)
+PROGRESS.md
 CLAUDE.md
