@@ -30,8 +30,15 @@ Thumbs.db
 # Python cache from the notes generator
 __pycache__/
 
-# Personal files, kept locally, not published:
-# interview-revision notes, the development progress log, and the Claude handoff context
+# Kept locally, not published: the repo holds only what's needed to clone and run.
+# Personal notes, dev logs, design/benchmark/deploy write-ups, benchmark tooling and results, screenshots,
+# and the browser walkthrough script.
 notes/
 PROGRESS.md
 CLAUDE.md
+DECISIONS.md
+BENCHMARKS.md
+DEPLOY.md
+benchmarks/
+docs/
+frontend/scripts/

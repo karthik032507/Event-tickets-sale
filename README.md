@@ -1,8 +1,8 @@
 # Flash-Sale Ticket Booking System
 
-A full-stack ticket booking platform built for **flash sales**: thousands of people try to buy a few hundred seats at the same moment. It stays fast, **never oversells**, never double-charges, and protects itself from abuse. Every number below was measured; how is in [BENCHMARKS.md](BENCHMARKS.md), and every design choice with its alternatives is in [DECISIONS.md](DECISIONS.md).
+A full-stack ticket booking platform built for **flash sales**: thousands of people try to buy a few hundred seats at the same moment. It stays fast, **never oversells**, never double-charges, and protects itself from abuse. Every number below was measured with k6 and concurrency scripts.
 
-![Home page](docs/screenshots/01-home.png)
+**Live demo:** https://event-tickets-sale.vercel.app (free hosting: the first load can take ~50 s while the API wakes up)
 
 ## Results (measured)
 
@@ -23,14 +23,6 @@ A full-stack ticket booking platform built for **flash sales**: thousands of peo
 - **Organizer dashboard**: revenue, tickets sold, live reservations, attendees, event form with live poster preview
 - JWT access token + rotating refresh token (httpOnly cookie); roles: user, organizer, admin; per-user / per-IP rate limits
 - Every event gets generated poster art (category colours + a motif seeded by the event id), fully responsive with a sticky mobile booking bar
-
-| Event | Checkout | E-ticket |
-|---|---|---|
-| ![Event](docs/screenshots/04-event.png) | ![Checkout](docs/screenshots/05-checkout.png) | ![Ticket](docs/screenshots/07-ticket.png) |
-
-| My tickets | Organizer | Mobile |
-|---|---|---|
-| ![My tickets](docs/screenshots/08-my-tickets.png) | ![Organizer](docs/screenshots/14-organizer.png) | ![Mobile](docs/screenshots/13-mobile.png) |
 
 ## Architecture
 
@@ -77,7 +69,7 @@ A full-stack ticket booking platform built for **flash sales**: thousands of peo
 | Queue | BullMQ + a separate worker process, Nodemailer (Ethereal in dev) |
 | Frontend | React 19, Vite 8, Tailwind CSS 4, TanStack Query 5, React Router 7 |
 | Infra | Docker (multi-stage images), Docker Compose, Nginx 1.29 |
-| Testing / load | k6 (inside Docker), Node scripts for concurrency proofs, playwright-core walkthrough in Edge |
+| Testing / load | k6, Node scripts for concurrency proofs |
 
 ## Getting started
 
@@ -91,7 +83,7 @@ docker compose run --rm api1 node src/scripts/seedEvents.js
 ```
 
 ### Free hosting (Vercel + Render + MongoDB Atlas)
-Step by step in [DEPLOY.md](DEPLOY.md). Same code; the API runs the email worker in-process (`RUN_WORKER_IN_API=true`) and reads Redis from `REDIS_URL`.
+`render.yaml` (Render Blueprint: API + Key Value) and `frontend/vercel.json` (frontend, `/api` rewrite to Render). Same code; the API runs the email worker in-process (`RUN_WORKER_IN_API=true`) and reads Redis from `REDIS_URL`.
 
 ### Development setup (hot reload)
 ```bash
@@ -105,12 +97,9 @@ npm run worker:dev                               # second terminal: email worker
 cd ../frontend && npm install && npm run dev     # third terminal: http://localhost:5173
 ```
 
-### Proofs and benchmarks
+### Oversell proof
 ```bash
 cd backend && npm run test:oversell              # 500 users race for 100 seats (needs the API running)
-cd frontend && node scripts/walkthrough.mjs      # 16 user flows in a real browser, saves docs/screenshots
-pwsh benchmarks/run-cache-bench.ps1              # cache off/on, rate-limiter cost (inside Docker)
-pwsh benchmarks/run-scale-bench.ps1              # 1 vs 3 instances, failover (production stack)
 ```
 
 ## API overview
@@ -136,7 +125,6 @@ All under `/api/v1`. Errors always look like `{ "error": { "code": "SOLD_OUT", "
 | GET | `/health` | public | 200 when MongoDB and Redis are reachable, else 503 |
 
 ## Key design decisions
-Full list with alternatives: [DECISIONS.md](DECISIONS.md).
 - **Modular monolith**: auth / events / bookings are modules of one codebase; the email worker is a second process of the same code.
 - **Redis is the fast gate, MongoDB the truth.** Holds and counters live in Redis; MongoDB changes only on a confirmed booking, and its transaction re-checks capacity, so even a wrong Redis counter can't oversell. A lost counter is rebuilt from MongoDB.
 - **Atomic Lua scripts** for hold / claim / release / rate limit: check and change in one step, safe across instances.
