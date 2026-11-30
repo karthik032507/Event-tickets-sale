@@ -26,3 +26,6 @@ notes/
 
 # Editor settings
 .vscode/
+
+# Handoff context for Claude (kept local, not published)
+CLAUDE.md
