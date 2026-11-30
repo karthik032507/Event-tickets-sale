@@ -1,5 +1,5 @@
 import { Queue } from "bullmq";
-import { env } from "../config/env.js";
+import { redisConnection } from "../config/redis.js";
 import { logger } from "../utils/logger.js";
 
 export const EMAIL_QUEUE = "emails"; // Redis keys: bull:emails:*
@@ -7,7 +7,7 @@ export const EMAIL_QUEUE = "emails"; // Redis keys: bull:emails:*
 // BullMQ opens its own Redis connection. enableOfflineQueue: false = if Redis is down, add() fails
 // at once instead of waiting, so a payment response never hangs on the email (D75).
 export const emailQueue = new Queue(EMAIL_QUEUE, {
-  connection: { host: env.REDIS_HOST, port: env.REDIS_PORT, enableOfflineQueue: false },
+  connection: { ...redisConnection, enableOfflineQueue: false },
   defaultJobOptions: {
     attempts: 5, // D77: SMTP providers flake; 1 try + 4 retries
     backoff: { type: "exponential", delay: 2_000 }, // waits 2 s, 4 s, 8 s, 16 s between tries

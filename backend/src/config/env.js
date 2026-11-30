@@ -10,8 +10,11 @@ const envSchema = z.object({
   MONGO_URI: z
     .string()
     .regex(/^mongodb(\+srv)?:\/\//, "must start with mongodb:// or mongodb+srv://"),
-  REDIS_HOST: z.string().min(1),
-  REDIS_PORT: port,
+  REDIS_HOST: z.string().min(1).default("127.0.0.1"),
+  REDIS_PORT: port.default(6379),
+  REDIS_URL: z.string().regex(/^rediss?:\/\//, "must start with redis:// or rediss://").optional(), // overrides HOST/PORT
+  // Free hosting has no separate worker process: true = run the email worker inside the API (D112).
+  RUN_WORKER_IN_API: z.stringbool().default(false),
   CLIENT_ORIGIN: z.url(),
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),

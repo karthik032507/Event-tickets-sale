@@ -312,6 +312,12 @@ User feedback: the UI didn't look like a real ticketing site, and "Hold 1 seat f
 
 Verified with the rewritten walkthrough (`frontend/scripts/walkthrough.mjs`, Edge, through Nginx): 16 of 16 flows, 17 screenshots in `docs/screenshots/`. Seed data: 11 demo events with categories at 7:30 pm IST, one pre-sale event to show the countdown.
 
+## D112. Free hosting: Vercel + Render + Atlas
+- **Chosen:** frontend on Vercel with a `/api/*` rewrite to a Render web service (same origin for the browser, so the strict refresh cookie works); API on Render free with `RUN_WORKER_IN_API=true` (the same worker code started inside the API, since free Render has no background workers); MongoDB Atlas M0 (replica set, transactions work); Render Key Value via `REDIS_URL` (`noeviction`).
+- **Alternatives:** a VPS running `docker compose` (full architecture, costs money or needs Oracle's free tier); frontend calling Render directly (cross-site cookie breaks).
+- **Trade-offs:** cold starts on free Render, one API instance, IP-based rate limits see Vercel's edge IPs. The Docker stack stays the reference architecture and the source of every benchmark number.
+- **Verified locally:** API with `REDIS_URL` (and a deliberately wrong `REDIS_HOST`) + `RUN_WORKER_IN_API=true`: booking paid, email sent by the in-process worker, `confirmationSentAt` set. Steps: [DEPLOY.md](DEPLOY.md).
+
 ## D3. Testing approach
 - **Phase:** 0 (Planning)
 - **Chosen:** No test framework (no Jest/Mocha). User is new to testing and delegated the choice. Correctness is proven by a plain Node script (oversell check) plus k6 load tests, both inside `/benchmarks`.

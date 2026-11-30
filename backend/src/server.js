@@ -5,6 +5,7 @@ import { connectRedis, disconnectRedis } from "./config/redis.js";
 import { app } from "./app.js";
 import { startHoldSweeper, stopHoldSweeper } from "./jobs/holdSweeper.js";
 import { emailQueue } from "./queues/emailQueue.js";
+import { startEmailWorker } from "./jobs/emailWorker.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000; // D29
 
@@ -26,6 +27,10 @@ server.headersTimeout = 66_000; // must be above keepAliveTimeout
 // Every 5 s: give back the seats of expired holds (D58).
 startHoldSweeper();
 
+// D112: on free hosting (no background-worker processes) the email worker runs inside the API.
+// Default false: in Docker it's its own process (D76).
+const emailWorker = env.RUN_WORKER_IN_API ? await startEmailWorker() : null;
+
 let shuttingDown = false;
 
 async function shutdown(signal) {
@@ -43,6 +48,7 @@ async function shutdown(signal) {
 
   // Stop accepting new connections; the callback runs once in-flight requests are done.
   server.close(async () => {
+    await emailWorker?.close(); // finish the email being sent, take no new ones
     await emailQueue.close(); // the queue's own Redis connection
     await disconnectDB();
     await disconnectRedis();

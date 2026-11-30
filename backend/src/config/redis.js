@@ -2,9 +2,23 @@ import Redis from "ioredis";
 import { env } from "./env.js";
 import { logger } from "../utils/logger.js";
 
+// Where Redis is. Either REDIS_URL (one string, what hosted Redis like Render gives you:
+// redis://user:password@host:port, rediss:// = TLS) or REDIS_HOST + REDIS_PORT (Docker / local).
+// Shared by every Redis client: this one, the BullMQ queue and the worker.
+export const redisConnection = (() => {
+  if (!env.REDIS_URL) return { host: env.REDIS_HOST, port: env.REDIS_PORT };
+  const url = new URL(env.REDIS_URL);
+  return {
+    host: url.hostname,
+    port: Number(url.port || 6379),
+    ...(url.username && { username: decodeURIComponent(url.username) }),
+    ...(url.password && { password: decodeURIComponent(url.password) }),
+    ...(url.protocol === "rediss:" && { tls: {} }),
+  };
+})();
+
 export const redis = new Redis({
-  host: env.REDIS_HOST,
-  port: env.REDIS_PORT,
+  ...redisConnection,
   lazyConnect: true, // connect only when connectRedis() is called
   enableOfflineQueue: false, // while disconnected, commands fail at once instead of waiting forever
 });

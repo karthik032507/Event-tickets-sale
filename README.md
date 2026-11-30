@@ -90,6 +90,9 @@ docker compose run --rm api1 node src/scripts/seedEvents.js
 # open http://localhost:8080   (email previews: docker compose logs worker)
 ```
 
+### Free hosting (Vercel + Render + MongoDB Atlas)
+Step by step in [DEPLOY.md](DEPLOY.md). Same code; the API runs the email worker in-process (`RUN_WORKER_IN_API=true`) and reads Redis from `REDIS_URL`.
+
 ### Development setup (hot reload)
 ```bash
 docker compose -f docker-compose.dev.yml up -d   # Redis + MongoDB only, bound to 127.0.0.1
